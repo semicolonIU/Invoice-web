@@ -99,11 +99,30 @@ const API = {
     async getInvoicesStats() {
         this.checkContext();
         try {
-            // Ambil data untuk statistik dan metadata (hapus select untuk sementara agar pasti dapat semua field)
-            const response = await databases.listDocuments(APPWRITE_DATABASE, APPWRITE_COLLECTION, [
-                Appwrite.Query.limit(100) // Ambil 100 data terakhir untuk metadata demi efisiensi
-            ]);
-            return response.documents;
+            let allDocs = [];
+            let lastId = null;
+            const limit = 100;
+
+            while (true) {
+                const queries = [
+                    Appwrite.Query.orderDesc('$createdAt'),
+                    Appwrite.Query.limit(limit)
+                ];
+                if (lastId) {
+                    queries.push(Appwrite.Query.cursorAfter(lastId));
+                }
+
+                const response = await databases.listDocuments(APPWRITE_DATABASE, APPWRITE_COLLECTION, queries);
+                const docs = response.documents || [];
+                allDocs = allDocs.concat(docs);
+
+                if (docs.length < limit) {
+                    break;
+                }
+                lastId = docs[docs.length - 1].$id;
+            }
+
+            return allDocs;
         } catch (error) {
             console.error("Error fetching stats:", error);
             throw error;
