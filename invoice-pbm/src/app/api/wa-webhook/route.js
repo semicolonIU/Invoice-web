@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { Client, Databases, ID } from 'appwrite';
+import { Client, Databases, ID, Query } from 'appwrite';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -46,6 +46,23 @@ export async function POST(request) {
     if (!waToken || !phoneNumberId) {
       console.error('[WA Webhook] WA_ACCESS_TOKEN atau WA_PHONE_NUMBER_ID belum diatur.');
       return NextResponse.json({ status: 'config_missing' }, { status: 200 });
+    }
+
+    // Handle perintah teks: cek invoice sewa terdekat & masa tenggang
+    if (message.type === 'text') {
+      const textBody = (message.text?.body || '').toLowerCase();
+      if (/cek|sewa|terdekat|jatuh tempo|masa tenggang|tagihan/.test(textBody)) {
+        const reply = await handleCheckRentalInvoices();
+        await sendWhatsAppText(phoneNumberId, waToken, from, reply);
+        return NextResponse.json({ status: 'checked_rental' }, { status: 200 });
+      }
+      await sendWhatsAppText(
+        phoneNumberId,
+        waToken,
+        from,
+        'Kirim file *PDF* untuk buat invoice otomatis, atau ketik *"cek sewa terdekat"* untuk cek jatuh tempo H-2 & masa tenggang.'
+      );
+      return NextResponse.json({ status: 'text_help' }, { status: 200 });
     }
 
     // Pastikan pesan berupa file PDF
@@ -206,6 +223,99 @@ async function saveInvoiceToAppwrite(data) {
     ID.unique(),
     data
   );
+}
+
+async function handleCheckRentalInvoices() {
+  const client = new Client()
+    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
+    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID || '');
+  const databases = new Databases(client);
+  const dbId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || '';
+  const colId = process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_ID || '';
+
+  const res = await databases.listDocuments(dbId, colId, [
+    Query.orderDesc('$createdAt'),
+    Query.limit(100),
+  ]);
+
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://invoice-pbm.vercel.app';
+
+  const h2List = [];
+  const graceList = [];
+
+  for (const inv of res.documents || []) {
+    let noteObj = null;
+    try {
+      noteObj = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
+    } catch {
+      noteObj = null;
+    }
+
+    const isRental =
+      (noteObj && noteObj.type === 'rental') ||
+      (inv.NoInvoice && String(inv.NoInvoice).toUpperCase().startsWith('SW')) ||
+      Boolean(noteObj?.rental?.akhir);
+
+    if (!isRental || !noteObj?.rental?.akhir) continue;
+
+    const akhir = new Date(noteObj.rental.akhir);
+    if (isNaN(akhir.getTime())) continue;
+
+    const akhirDay = new Date(akhir.getFullYear(), akhir.getMonth(), akhir.getDate());
+    const diffDays = Math.round((akhirDay - today) / (1000 * 60 * 60 * 24));
+    const cName = Array.isArray(inv.clientName) ? inv.clientName[0] : (inv.clientName || '-');
+    const totalFmt = new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(Number(inv.totalAmount) || 0);
+
+    // H-2 (0 s/d 2 hari lagi berakhir)
+    if (diffDays >= 0 && diffDays <= 2) {
+      const newAwal = akhir.toISOString().split('T')[0];
+      const nextMonth = new Date(akhir.getFullYear(), akhir.getMonth() + 1, akhir.getDate());
+      const newAkhir = nextMonth.toISOString().split('T')[0];
+      const newNo = `SW/PBM/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
+
+      const newDoc = await saveInvoiceToAppwrite({
+        invoiceId: Math.floor(Math.random() * 1000000000),
+        NoInvoice: newNo,
+        clientId: inv.clientId || Math.floor(Math.random() * 100000),
+        clientName: [cName],
+        clientAddress: inv.clientAddress || '-',
+        noPo: inv.noPo || '-',
+        site: inv.site || '-',
+        date: now.toISOString(),
+        issueDate: now.toISOString(),
+        paymentStatus: 'pending',
+        items: inv.items || '[]',
+        tb: inv.tb || '[]',
+        bg: inv.bg || '[]',
+        note: JSON.stringify({
+          ...noteObj,
+          rental: { awal: newAwal, akhir: newAkhir },
+        }),
+        totalAmount: Number(inv.totalAmount) || 0,
+      });
+
+      h2List.push(`• *${cName}* (${newNo}) — ${totalFmt}\n  Periode: ${newAwal} s/d ${newAkhir}\n  Link: ${appUrl}/?invoice=${newDoc.$id}`);
+    }
+
+    // Invoice bulan lalu yang masuk masa tenggang (belum lunas & sudah lewat atau di bulan lalu)
+    const isLastMonth = akhir.getFullYear() === lastMonth.getFullYear() && akhir.getMonth() === lastMonth.getMonth();
+    if ((isLastMonth || diffDays < 0) && String(inv.paymentStatus || '').toLowerCase() !== 'paid') {
+      graceList.push(`• *${inv.NoInvoice}* | ${cName} | ${totalFmt} (Akhir: ${noteObj.rental.akhir}, Status: ${inv.paymentStatus || 'pending'})`);
+    }
+  }
+
+  const parts = ['📋 *LAPORAN SEWA TERDEKAT & MASA TENGGANG*'];
+  parts.push('');
+  parts.push('*1. Invoice Baru Bulan Ini (H-2 Jatuh Tempo):*');
+  parts.push(h2List.length > 0 ? h2List.join('\n') : '_Tidak ada sewa yang H-2 hari ini._');
+  parts.push('');
+  parts.push('*2. Invoice Bulan Lalu / Masa Tenggang (Belum Lunas):*');
+  parts.push(graceList.length > 0 ? graceList.join('\n') : '_Tidak ada invoice masa tenggang._');
+
+  return parts.join('\n');
 }
 
 async function sendWhatsAppText(phoneNumberId, waToken, to, text) {

@@ -525,7 +525,10 @@
                         <div id="items-container">
                             <!-- JS generate rows -->
                         </div>
-                        <button type="button" class="btn btn-outline btn-add-item" onclick="addItemRow()"><i class="fa-solid fa-plus"></i> Tambah Item</button>
+                        <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                            <button type="button" class="btn btn-outline btn-add-item" onclick="addItemRow()"><i class="fa-solid fa-plus"></i> Tambah Item</button>
+                            <button type="button" class="btn btn-outline rental-only" onclick="addDepositRefundRow()" style="color: var(--danger); border-color: var(--danger);"><i class="fa-solid fa-minus-circle"></i> Pengembalian Uang Jaminan</button>
+                        </div>
                     </div>
 
                     <div class="total-section" style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">

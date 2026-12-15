@@ -585,7 +585,7 @@ function createItemRow(id) {
         </div>
         <div class="form-group price-col" style="margin-bottom:0">
             <label>Harga (Rp)</label>
-            <input type="number" class="item-price" value="0" min="0" required oninput="calculateTotal()">
+            <input type="number" class="item-price" value="0" required oninput="calculateTotal()">
         </div>
         <div class="form-group item-extra-col" style="margin-bottom:0; width: 120px;">
             <label>TB</label>
@@ -622,6 +622,11 @@ window.removeItemRow = function(id) {
     const row = document.getElementById(`item-row-${id}`);
     if (row) row.remove();
     calculateTotal();
+}
+
+window.addDepositRefundRow = function() {
+    addItemRow({ name: 'Pengembalian Dana Uang Jaminan (isi nominal minus, misal -1000000)', qty: 1, price: 0 });
+    notify('Baris pengembalian uang jaminan ditambahkan. Masukkan nominal negatif (contoh: -1000000) untuk mengurangi total.', 'info');
 }
 
 window.calculateTotal = function() {
