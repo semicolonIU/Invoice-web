@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Client, Databases, ID, Query } from 'appwrite';
+import { jsPDF } from 'jspdf';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -139,26 +140,23 @@ export async function POST(request) {
 
     const savedDoc = await saveInvoiceToAppwrite(docData);
 
-    // 4. Balas ke WhatsApp dengan ringkasan invoice yang berhasil dibuat
+    // 4. Generate PDF & kirim langsung file PDF-nya ke WhatsApp
     const formattedTotal = new Intl.NumberFormat('id-ID', {
       style: 'currency',
       currency: 'IDR',
       minimumFractionDigits: 0,
     }).format(totalAmount);
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://invoice-pbm.vercel.app';
-    const replyText = [
+    const caption = [
       '✅ *Invoice Berhasil Dibuat!*',
       `• *No. Invoice:* ${noInvoice}`,
-      `• *Klien:* ${docData.clientName}`,
-      `• *Tanggal:* ${docData.date}`,
+      `• *Klien:* ${clientNameStr}`,
       `• *Total:* ${formattedTotal}`,
-      '',
-      `Lihat & unduh PDF di aplikasi:`,
-      `${appUrl}/?invoice=${savedDoc.$id}`,
     ].join('\n');
 
-    await sendWhatsAppText(phoneNumberId, waToken, from, replyText);
+    const pdfOutBuffer = generateInvoicePdfBuffer(docData, cleanItems);
+    const safeFilename = `${noInvoice.replace(/\//g, '-')}.pdf`;
+    await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
     return NextResponse.json({ status: 'ok', invoiceId: savedDoc.$id }, { status: 200 });
   } catch (error) {
@@ -343,6 +341,106 @@ async function handleCheckRentalInvoices() {
   parts.push(graceList.length > 0 ? graceList.join('\n') : '_Tidak ada invoice masa tenggang._');
 
   return parts.join('\n');
+}
+
+function generateInvoicePdfBuffer(docData, items) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+  const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
+
+  doc.setFontSize(16);
+  doc.setFont('helvetica', 'bold');
+  doc.text('CV PUTRA BANUA MANDIRI', 15, 20);
+  doc.setFontSize(12);
+  doc.text('INVOICE', 195, 20, { align: 'right' });
+
+  doc.setDrawColor(200);
+  doc.line(15, 24, 195, 24);
+
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  const clientName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
+  doc.text(`No. Invoice : ${docData.NoInvoice}`, 15, 32);
+  doc.text(`Tanggal     : ${String(docData.date || '').split('T')[0]}`, 15, 38);
+  doc.text(`No. PO      : ${docData.noPo || '-'}`, 15, 44);
+  doc.text(`Kepada      : ${clientName}`, 15, 52);
+  doc.text(`Alamat      : ${String(docData.clientAddress || '-').slice(0, 75)}`, 15, 58);
+
+  let y = 70;
+  doc.setFillColor(240, 244, 248);
+  doc.rect(15, y - 5, 180, 8, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.text('No', 17, y);
+  doc.text('Item / Deskripsi', 28, y);
+  doc.text('Qty', 125, y, { align: 'right' });
+  doc.text('Harga', 158, y, { align: 'right' });
+  doc.text('Subtotal', 193, y, { align: 'right' });
+
+  y += 8;
+  doc.setFont('helvetica', 'normal');
+  items.forEach((item, idx) => {
+    const qty = Number(item.qty) || 1;
+    const price = Number(item.price) || 0;
+    const sub = qty * price;
+    doc.text(String(idx + 1), 17, y);
+    doc.text(String(item.name || '-').slice(0, 48), 28, y);
+    doc.text(String(qty), 125, y, { align: 'right' });
+    doc.text(fmtRp(price), 158, y, { align: 'right' });
+    doc.text(fmtRp(sub), 193, y, { align: 'right' });
+    y += 7;
+    if (y > 270) {
+      doc.addPage();
+      y = 20;
+    }
+  });
+
+  doc.line(15, y, 195, y);
+  y += 8;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(`TOTAL AKHIR: ${fmtRp(docData.totalAmount)}`, 193, y, { align: 'right' });
+
+  return Buffer.from(doc.output('arraybuffer'));
+}
+
+async function sendWhatsAppDocument(phoneNumberId, waToken, to, pdfBuffer, filename, caption) {
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('file', new Blob([pdfBuffer], { type: 'application/pdf' }), filename);
+
+  const uploadRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/media`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${waToken}` },
+    body: form,
+  });
+
+  if (!uploadRes.ok) {
+    const err = await uploadRes.text();
+    throw new Error(`Gagal upload media PDF ke WA: ${err}`);
+  }
+  const { id: mediaId } = await uploadRes.json();
+
+  const msgRes = await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${waToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      messaging_product: 'whatsapp',
+      to,
+      type: 'document',
+      document: {
+        id: mediaId,
+        filename,
+        caption,
+      },
+    }),
+  });
+
+  if (!msgRes.ok) {
+    const errText = await msgRes.text();
+    console.error('[WA Webhook] Gagal kirim dokumen WA:', errText);
+  }
 }
 
 async function sendWhatsAppText(phoneNumberId, waToken, to, text) {
