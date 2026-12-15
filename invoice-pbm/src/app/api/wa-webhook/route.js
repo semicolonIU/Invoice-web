@@ -283,30 +283,48 @@ async function handleCheckRentalInvoices() {
       const newAwal = akhir.toISOString().split('T')[0];
       const nextMonth = new Date(akhir.getFullYear(), akhir.getMonth() + 1, akhir.getDate());
       const newAkhir = nextMonth.toISOString().split('T')[0];
-      const newNo = `SW/${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
 
-      const newDoc = await saveInvoiceToAppwrite({
-        invoiceId: Math.floor(Math.random() * 1000000000),
-        NoInvoice: newNo,
-        clientId: inv.clientId || Math.floor(Math.random() * 100000),
-        clientName: [cName],
-        clientAddress: inv.clientAddress || '-',
-        noPo: inv.noPo || '-',
-        site: inv.site || '-',
-        date: now.toISOString(),
-        issueDate: now.toISOString(),
-        paymentStatus: 'pending',
-        items: inv.items || '[]',
-        tb: inv.tb || '[]',
-        bg: inv.bg || '[]',
-        note: JSON.stringify({
-          ...noteObj,
-          rental: { awal: newAwal, akhir: newAkhir },
-        }),
-        totalAmount: Number(inv.totalAmount) || 0,
+      // Cek apakah invoice perpanjangan untuk periode berikutnya sudah ada
+      const alreadyExists = (res.documents || []).find(other => {
+        if (other.$id === inv.$id) return false;
+        const otherClient = Array.isArray(other.clientName) ? other.clientName[0] : (other.clientName || '');
+        if (otherClient.toLowerCase() !== cName.toLowerCase()) return false;
+        try {
+          const otherNote = other.note ? (typeof other.note === 'string' ? JSON.parse(other.note) : other.note) : null;
+          return otherNote?.rental?.awal === newAwal || otherNote?.rental?.akhir === newAkhir;
+        } catch {
+          return false;
+        }
       });
 
-      h2List.push(`• *${cName}* (${newNo}) — ${totalFmt}\n  Periode: ${newAwal} s/d ${newAkhir}\n  Link: ${appUrl}/?invoice=${newDoc.$id}`);
+      if (alreadyExists) {
+        h2List.push(`• *${cName}* (${alreadyExists.NoInvoice}) — Sudah dibuat sebelumnya\n  Periode: ${newAwal} s/d ${newAkhir}\n  Link: ${appUrl}/?invoice=${alreadyExists.$id}`);
+      } else {
+        const newNo = `SW/${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
+
+        const newDoc = await saveInvoiceToAppwrite({
+          invoiceId: Math.floor(Math.random() * 1000000000),
+          NoInvoice: newNo,
+          clientId: inv.clientId || Math.floor(Math.random() * 100000),
+          clientName: [cName],
+          clientAddress: inv.clientAddress || '-',
+          noPo: inv.noPo || '-',
+          site: inv.site || '-',
+          date: now.toISOString(),
+          issueDate: now.toISOString(),
+          paymentStatus: 'pending',
+          items: inv.items || '[]',
+          tb: inv.tb || '[]',
+          bg: inv.bg || '[]',
+          note: JSON.stringify({
+            ...noteObj,
+            rental: { awal: newAwal, akhir: newAkhir },
+          }),
+          totalAmount: Number(inv.totalAmount) || 0,
+        });
+
+        h2List.push(`• *${cName}* (${newNo}) — ${totalFmt} *(Baru dibuat)*\n  Periode: ${newAwal} s/d ${newAkhir}\n  Link: ${appUrl}/?invoice=${newDoc.$id}`);
+      }
     }
 
     // Invoice bulan lalu yang masuk masa tenggang (belum lunas & sudah lewat atau di bulan lalu)
