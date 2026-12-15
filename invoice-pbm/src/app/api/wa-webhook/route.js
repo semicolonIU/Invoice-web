@@ -199,17 +199,18 @@ async function extractInvoiceFromPdf(base64Data) {
     },
   });
 
-  const prompt = `You are an expert invoice data extractor. Read the attached PDF document and extract the invoice fields into ONLY a valid JSON object — no markdown, no explanation.
+  const prompt = `You are an expert invoice data extractor. Read the attached PDF invoice document (both text and layout) and extract the invoice fields into ONLY a valid JSON object — no markdown, no explanation.
+
 Rules:
 - clientName: the client/buyer company name. NEVER use "PUTRA BANUA MANDIRI" (that is the vendor).
 - clientAddress: use address labelled "ALAMAT PENGIRIMAN BARANG" if present.
 - price: integer (strip Rp and dots/commas).
-- tb: Tugboat name. bg: Barge name. desc: extra description.
+- tb: Tugboat name (e.g. TB KSA-01). bg: Barge name. desc: extra description.
 - type: "rental" if sewa/rental is mentioned, else "normal".
-- items: one object per line item.
+- items: one object per line item — do NOT merge multiple items into one.
 
 JSON schema:
-{"clientName":"","clientAddress":"","noPo":"","site":"","date":"YYYY-MM-DD","type":"normal","sewaAwal":"","sewaAkhir":"","notes":"","items":[{"name":"","qty":1,"price":0,"tb":"","bg":"","desc":""}]}`;
+{"clientName":"","clientAddress":"","noPo":"","site":"","date":"YYYY-MM-DD","type":"normal","items":[{"name":"","qty":1,"price":0,"tb":"","bg":"","desc":""}]}`;
 
   const result = await model.generateContent([
     { inlineData: { mimeType: 'application/pdf', data: base64Data } },
