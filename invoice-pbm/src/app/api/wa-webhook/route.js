@@ -120,7 +120,7 @@ export async function POST(request) {
       ].join('\n');
 
       const pdfOutBuffer = await generateInvoicePdfBuffer(existingDoc, existingItems);
-      const safeFilename = `Invoice_${String(existingDoc.NoInvoice || 'invoice').replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
+      const safeFilename = buildPdfFilename(existingDoc);
       await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
       return NextResponse.json({ status: 'existing', invoiceId: existingDoc.$id }, { status: 200 });
@@ -195,7 +195,7 @@ export async function POST(request) {
     ].join('\n');
 
     const pdfOutBuffer = await generateInvoicePdfBuffer({ ...docData, $id: savedDoc.$id }, cleanItems);
-    const safeFilename = `Invoice_${noInvoice.replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
+    const safeFilename = buildPdfFilename(docData);
     await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
     return NextResponse.json({ status: 'ok', invoiceId: savedDoc.$id }, { status: 200 });
@@ -395,6 +395,14 @@ async function handleCheckRentalInvoices() {
   parts.push(graceList.length > 0 ? graceList.join('\n') : '_Tidak ada invoice masa tenggang._');
 
   return parts.join('\n');
+}
+
+function buildPdfFilename(docData) {
+  const cName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || 'Klien');
+  const safeDate = new Date(docData.date || Date.now()).toLocaleDateString('en-GB').replace(/\//g, '-');
+  const safeName = String(cName).replace(/[^a-zA-Z0-9 ]/g, '').trim().replace(/ /g, '_');
+  const cleanInv = String(docData.NoInvoice || 'INV').replace(/[^a-zA-Z0-9\-]/g, '');
+  return `${cleanInv}-${safeName}-${safeDate}.pdf`;
 }
 
 async function generateInvoicePdfBuffer(docData, items) {
