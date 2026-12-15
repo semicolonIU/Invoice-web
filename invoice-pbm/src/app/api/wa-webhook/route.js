@@ -205,14 +205,7 @@ async function extractInvoiceFromPdf(base64Data) {
   if (!apiKey) throw new Error('GOOGLE_API_KEY tidak ditemukan.');
 
   const genAI = new GoogleGenerativeAI(apiKey);
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-2.5-flash',
-    generationConfig: {
-      responseMimeType: 'application/json',
-      temperature: 0,
-      maxOutputTokens: 4096,
-    },
-  });
+  const candidateModels = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-2.0-flash'];
 
   const prompt = `You are an expert invoice data extractor. Read the attached PDF invoice document (both text and layout) and extract the invoice fields into ONLY a valid JSON object — no markdown, no explanation.
 
@@ -227,12 +220,28 @@ Rules:
 JSON schema:
 {"clientName":"","clientAddress":"","noPo":"","site":"","date":"YYYY-MM-DD","type":"normal","items":[{"name":"","qty":1,"price":0,"tb":"","bg":"","desc":""}]}`;
 
-  const result = await model.generateContent([
-    { inlineData: { mimeType: 'application/pdf', data: base64Data } },
-    prompt,
-  ]);
-
-  return JSON.parse(result.response.text());
+  let lastErr;
+  for (const modelName of candidateModels) {
+    try {
+      const model = genAI.getGenerativeModel({
+        model: modelName,
+        generationConfig: {
+          responseMimeType: 'application/json',
+          temperature: 0,
+          maxOutputTokens: 4096,
+        },
+      });
+      const result = await model.generateContent([
+        { inlineData: { mimeType: 'application/pdf', data: base64Data } },
+        prompt,
+      ]);
+      return JSON.parse(result.response.text());
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[WA Webhook] Model ${modelName} gagal:`, err?.message || err);
+    }
+  }
+  throw lastErr;
 }
 
 async function findInvoiceByPo(noPo) {
