@@ -109,7 +109,8 @@ export async function POST(request) {
 
       const pdfOutBuffer = await generateInvoicePdfBuffer(existingDoc, existingItems);
       const safeFilename = buildPdfFilename(existingDoc);
-      await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
+      await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename);
+      await sendWhatsAppText(phoneNumberId, waToken, from, caption);
 
       return NextResponse.json({ status: 'existing', invoiceId: existingDoc.$id }, { status: 200 });
     }
@@ -173,7 +174,8 @@ export async function POST(request) {
 
     const pdfOutBuffer = await generateInvoicePdfBuffer({ ...docData, $id: savedDoc.$id }, cleanItems);
     const safeFilename = buildPdfFilename(docData);
-    await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
+    await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename);
+    await sendWhatsAppText(phoneNumberId, waToken, from, caption);
 
     return NextResponse.json({ status: 'ok', invoiceId: savedDoc.$id }, { status: 200 });
   } catch (error) {
@@ -813,7 +815,7 @@ async function sendWhatsAppDocument(phoneNumberId, waToken, to, pdfBuffer, filen
       document: {
         id: mediaId,
         filename,
-        caption,
+        ...(caption ? { caption } : {}),
       },
     }),
   });
