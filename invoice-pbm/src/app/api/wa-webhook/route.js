@@ -2,6 +2,10 @@ import { NextResponse } from 'next/server';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { Client, Databases, ID, Query } from 'appwrite';
 import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+import QRCode from 'qrcode';
+import fs from 'fs';
+import path from 'path';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -115,7 +119,7 @@ export async function POST(request) {
         `• *Total:* ${formattedTotal}`,
       ].join('\n');
 
-      const pdfOutBuffer = generateInvoicePdfBuffer(existingDoc, existingItems);
+      const pdfOutBuffer = await generateInvoicePdfBuffer(existingDoc, existingItems);
       const safeFilename = `Invoice_${String(existingDoc.NoInvoice || 'invoice').replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
       await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
@@ -190,7 +194,7 @@ export async function POST(request) {
       `• *Total:* ${formattedTotal}`,
     ].join('\n');
 
-    const pdfOutBuffer = generateInvoicePdfBuffer(docData, cleanItems);
+    const pdfOutBuffer = await generateInvoicePdfBuffer({ ...docData, $id: savedDoc.$id }, cleanItems);
     const safeFilename = `Invoice_${noInvoice.replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
     await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
@@ -393,62 +397,105 @@ async function handleCheckRentalInvoices() {
   return parts.join('\n');
 }
 
-function generateInvoicePdfBuffer(docData, items) {
-  const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+async function generateInvoicePdfBuffer(docData, items) {
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 
+  // 1. Logo
+  try {
+    const logoPath = path.join(process.cwd(), 'public', 'logo.png');
+    if (fs.existsSync(logoPath)) {
+      const logoB64 = fs.readFileSync(logoPath).toString('base64');
+      doc.addImage(`data:image/png;base64,${logoB64}`, 'PNG', 15, 12, 22, 22);
+    }
+  } catch {}
+
+  // 2. Header
   doc.setFontSize(16);
   doc.setFont('helvetica', 'bold');
-  doc.text('CV PUTRA BANUA MANDIRI', 15, 20);
-  doc.setFontSize(12);
-  doc.text('INVOICE', 195, 20, { align: 'right' });
-
-  doc.setDrawColor(200);
-  doc.line(15, 24, 195, 24);
-
-  doc.setFontSize(10);
+  doc.setTextColor(15, 23, 42);
+  doc.text('CV PUTRA BANUA MANDIRI', 42, 20);
+  doc.setFontSize(9);
   doc.setFont('helvetica', 'normal');
-  const clientName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
-  doc.text(`No. Invoice : ${docData.NoInvoice}`, 15, 32);
-  doc.text(`Tanggal     : ${String(docData.date || '').split('T')[0]}`, 15, 38);
-  doc.text(`No. PO      : ${docData.noPo || '-'}`, 15, 44);
-  doc.text(`Site        : ${docData.site || '-'}`, 120, 32);
-  doc.text(`Kepada      : ${clientName}`, 15, 52);
-  doc.text(`Alamat      : ${String(docData.clientAddress || '-').slice(0, 75)}`, 15, 58);
+  doc.setTextColor(100, 116, 139);
+  doc.text('General Contractor, Supplier & Marine Services', 42, 25);
 
-  let y = 70;
-  doc.setFillColor(240, 244, 248);
-  doc.rect(15, y - 5, 180, 8, 'F');
+  doc.setFontSize(18);
   doc.setFont('helvetica', 'bold');
-  doc.text('No', 17, y);
-  doc.text('Item / Deskripsi', 28, y);
-  doc.text('Qty', 125, y, { align: 'right' });
-  doc.text('Harga', 158, y, { align: 'right' });
-  doc.text('Subtotal', 193, y, { align: 'right' });
+  doc.setTextColor(37, 99, 235);
+  doc.text('INVOICE', 195, 22, { align: 'right' });
 
-  y += 8;
+  doc.setDrawColor(226, 232, 240);
+  doc.line(15, 38, 195, 38);
+
+  // 3. Metadata
+  doc.setFontSize(9.5);
+  doc.setTextColor(30, 41, 59);
+  const clientName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
+  doc.setFont('helvetica', 'bold');
+  doc.text('Kepada Yth:', 15, 46);
   doc.setFont('helvetica', 'normal');
-  items.forEach((item, idx) => {
+  doc.text(clientName, 15, 51);
+  doc.text(String(docData.clientAddress || '-').slice(0, 70), 15, 56);
+
+  doc.text(`No. Invoice : ${docData.NoInvoice}`, 125, 46);
+  doc.text(`Tanggal     : ${String(docData.date || '').split('T')[0]}`, 125, 51);
+  doc.text(`No. PO      : ${docData.noPo || '-'}`, 125, 56);
+  doc.text(`Site        : ${docData.site || '-'}`, 125, 61);
+
+  // 4. Table with autoTable
+  const tableBody = items.map((item, idx) => {
     const qty = Number(item.qty) || 1;
     const price = Number(item.price) || 0;
-    const sub = qty * price;
-    doc.text(String(idx + 1), 17, y);
-    doc.text(String(item.name || '-').slice(0, 48), 28, y);
-    doc.text(String(qty), 125, y, { align: 'right' });
-    doc.text(fmtRp(price), 158, y, { align: 'right' });
-    doc.text(fmtRp(sub), 193, y, { align: 'right' });
-    y += 7;
-    if (y > 270) {
-      doc.addPage();
-      y = 20;
-    }
+    return [
+      String(idx + 1),
+      String(item.name || '-'),
+      String(qty),
+      fmtRp(price),
+      fmtRp(qty * price),
+    ];
   });
 
-  doc.line(15, y, 195, y);
-  y += 8;
-  doc.setFont('helvetica', 'bold');
+  autoTable(doc, {
+    startY: 68,
+    head: [['No', 'Deskripsi / Item', 'Qty', 'Harga Satuan', 'Subtotal']],
+    body: tableBody,
+    theme: 'grid',
+    headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold', fontSize: 9 },
+    bodyStyles: { fontSize: 9, textColor: [30, 41, 59] },
+    columnStyles: {
+      0: { halign: 'center', cellWidth: 12 },
+      2: { halign: 'center', cellWidth: 16 },
+      3: { halign: 'right', cellWidth: 36 },
+      4: { halign: 'right', cellWidth: 38 },
+    },
+    margin: { left: 15, right: 15 },
+  });
+
+  const finalY = (doc.lastAutoTable?.finalY || 120) + 8;
+
+  // 5. Total & QR Code
   doc.setFontSize(11);
-  doc.text(`TOTAL AKHIR: ${fmtRp(docData.totalAmount)}`, 193, y, { align: 'right' });
+  doc.setFont('helvetica', 'bold');
+  doc.setTextColor(15, 23, 42);
+  doc.text(`TOTAL AKHIR: ${fmtRp(docData.totalAmount)}`, 195, finalY, { align: 'right' });
+
+  try {
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://invoice-pbm.vercel.app';
+    const verifyUrl = `${appUrl}/verify.html?id=${docData.$id || docData.invoiceId || ''}`;
+    const qrDataUrl = await QRCode.toDataURL(verifyUrl, { width: 120, margin: 1 });
+    doc.addImage(qrDataUrl, 'PNG', 15, finalY + 4, 24, 24);
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(100, 116, 139);
+    doc.text('Scan untuk verifikasi keaslian', 15, finalY + 31);
+  } catch {}
+
+  doc.setFontSize(9);
+  doc.setTextColor(30, 41, 59);
+  doc.text('Hormat Kami,', 165, finalY + 12, { align: 'center' });
+  doc.setFont('helvetica', 'bold');
+  doc.text('CV PUTRA BANUA MANDIRI', 165, finalY + 30, { align: 'center' });
 
   return Buffer.from(doc.output('arraybuffer'));
 }
