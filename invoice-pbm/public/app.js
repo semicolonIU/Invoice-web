@@ -470,7 +470,7 @@ function closeMobileSidebar() {
     if (overlay) overlay.classList.remove('active');
 }
 
-function switchView(viewName) {
+function switchView(viewName, fromHistory = false) {
     const views = getViews();
     const navs = getNavs();
     Object.values(views).forEach(v => { if (v) v.style.display = 'none'; });
@@ -482,6 +482,22 @@ function switchView(viewName) {
     // Toggle Mobile FAB (only visible on dashboard view)
     const fab = document.getElementById('mobile-fab-create');
     if (fab) fab.style.display = viewName === 'dashboard' ? '' : 'none';
+
+    // Simpan riwayat navigasi agar tombol Back di HP kembali ke tampilan sebelumnya
+    if (!fromHistory && window.history && window.history.pushState) {
+        const currentHash = window.location.hash.replace('#', '');
+        if (currentHash !== viewName) {
+            window.history.pushState({ view: viewName }, '', `#${viewName}`);
+        }
+    }
+}
+
+if (typeof window !== 'undefined' && window.history) {
+    window.history.replaceState({ view: 'dashboard' }, '', window.location.hash || '#dashboard');
+    window.addEventListener('popstate', (e) => {
+        const targetView = (e.state && e.state.view) ? e.state.view : 'dashboard';
+        switchView(targetView, true);
+    });
 }
 
 document.getElementById('nav-dashboard')?.addEventListener('click', (e) => { e.preventDefault(); switchView('dashboard'); loadInvoices(1); });
