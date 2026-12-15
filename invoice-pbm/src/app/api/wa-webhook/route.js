@@ -105,19 +105,7 @@ export async function POST(request) {
           return [];
         }
       })();
-      const existingClient = Array.isArray(existingDoc.clientName) ? existingDoc.clientName[0] : (existingDoc.clientName || '-');
-      const formattedTotal = new Intl.NumberFormat('id-ID', {
-        style: 'currency',
-        currency: 'IDR',
-        minimumFractionDigits: 0,
-      }).format(Number(existingDoc.totalAmount) || 0);
-
-      const caption = [
-        `ℹ️ *Invoice dengan No. PO ${poNumber} sudah ada!*`,
-        `• *No. Invoice:* ${existingDoc.NoInvoice}`,
-        `• *Klien:* ${existingClient}`,
-        `• *Total:* ${formattedTotal}`,
-      ].join('\n');
+      const caption = buildWaCaption(existingDoc, existingItems, `ℹ️ *Invoice dengan No. PO ${poNumber} sudah ada!*`);
 
       const pdfOutBuffer = await generateInvoicePdfBuffer(existingDoc, existingItems);
       const safeFilename = buildPdfFilename(existingDoc);
@@ -181,18 +169,7 @@ export async function POST(request) {
     const savedDoc = await saveInvoiceToAppwrite(docData);
 
     // 4. Generate PDF & kirim langsung file PDF-nya ke WhatsApp
-    const formattedTotal = new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(totalAmount);
-
-    const caption = [
-      '✅ *Invoice Berhasil Dibuat!*',
-      `• *No. Invoice:* ${noInvoice}`,
-      `• *Klien:* ${clientNameStr}`,
-      `• *Total:* ${formattedTotal}`,
-    ].join('\n');
+    const caption = buildWaCaption(docData, cleanItems, '✅ *Invoice Berhasil Dibuat!*');
 
     const pdfOutBuffer = await generateInvoicePdfBuffer({ ...docData, $id: savedDoc.$id }, cleanItems);
     const safeFilename = buildPdfFilename(docData);
@@ -397,6 +374,48 @@ async function handleCheckRentalInvoices() {
   parts.push(recentRentals.length > 0 ? recentRentals.join('\n') : '_Tidak ada invoice sewa dalam 3 bulan terakhir._');
 
   return parts.join('\n');
+}
+
+function buildWaCaption(docData, items, titleLine) {
+  const clientName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
+  const dateStr = docData.date ? new Date(docData.date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-';
+  const formattedTotal = new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+  }).format(Number(docData.totalAmount) || 0);
+
+  let tbArr = [];
+  let bgArr = [];
+  try {
+    tbArr = docData.tb ? (typeof docData.tb === 'string' ? JSON.parse(docData.tb) : docData.tb) : [];
+    bgArr = docData.bg ? (typeof docData.bg === 'string' ? JSON.parse(docData.bg) : docData.bg) : [];
+  } catch {}
+
+  const lines = [
+    titleLine,
+    `• *No. Invoice:* ${docData.NoInvoice || '-'}`,
+    `• *Klien:* ${clientName}`,
+    `• *Tanggal:* ${dateStr}`,
+  ];
+  if (docData.site && docData.site !== '-') {
+    lines.push(`• *Site:* ${docData.site}`);
+  }
+  lines.push(`• *Total:* ${formattedTotal}`);
+
+  if (Array.isArray(items) && items.length > 0) {
+    lines.push('');
+    lines.push('*Rincian Barang/Item:*');
+    items.forEach((item, i) => {
+      const tb = (tbArr[i] || item.tb || '').trim();
+      const bg = (bgArr[i] || item.bg || '').trim();
+      const tbbg = [tb, bg].filter(Boolean).join(' / ');
+      const tbbgText = tbbg ? ` _(${tbbg})_` : '';
+      lines.push(`${i + 1}. ${item.name || '-'} (${item.qty || 1}x)${tbbgText}`);
+    });
+  }
+
+  return lines.join('\n');
 }
 
 function buildPdfFilename(docData) {
