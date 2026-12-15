@@ -116,7 +116,7 @@ export async function POST(request) {
       ].join('\n');
 
       const pdfOutBuffer = generateInvoicePdfBuffer(existingDoc, existingItems);
-      const safeFilename = `${String(existingDoc.NoInvoice || 'invoice').replace(/\//g, '-')}.pdf`;
+      const safeFilename = `Invoice_${String(existingDoc.NoInvoice || 'invoice').replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
       await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
       return NextResponse.json({ status: 'existing', invoiceId: existingDoc.$id }, { status: 200 });
@@ -191,7 +191,7 @@ export async function POST(request) {
     ].join('\n');
 
     const pdfOutBuffer = generateInvoicePdfBuffer(docData, cleanItems);
-    const safeFilename = `${noInvoice.replace(/\//g, '-')}.pdf`;
+    const safeFilename = `Invoice_${noInvoice.replace(/[^a-zA-Z0-9\-]/g, '_')}.pdf`;
     await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
 
     return NextResponse.json({ status: 'ok', invoiceId: savedDoc.$id }, { status: 200 });
@@ -412,6 +412,7 @@ function generateInvoicePdfBuffer(docData, items) {
   doc.text(`No. Invoice : ${docData.NoInvoice}`, 15, 32);
   doc.text(`Tanggal     : ${String(docData.date || '').split('T')[0]}`, 15, 38);
   doc.text(`No. PO      : ${docData.noPo || '-'}`, 15, 44);
+  doc.text(`Site        : ${docData.site || '-'}`, 120, 32);
   doc.text(`Kepada      : ${clientName}`, 15, 52);
   doc.text(`Alamat      : ${String(docData.clientAddress || '-').slice(0, 75)}`, 15, 58);
 
