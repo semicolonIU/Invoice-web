@@ -301,11 +301,11 @@ async function handleCheckRentalInvoices() {
 
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://invoice-pbm.vercel.app';
 
   const h2List = [];
-  const graceList = [];
+  const recentRentals = [];
 
   for (const inv of res.documents || []) {
     let noteObj = null;
@@ -379,20 +379,22 @@ async function handleCheckRentalInvoices() {
       }
     }
 
-    // Invoice bulan lalu yang masuk masa tenggang (belum lunas & sudah lewat atau di bulan lalu)
-    const isLastMonth = akhir.getFullYear() === lastMonth.getFullYear() && akhir.getMonth() === lastMonth.getMonth();
-    if ((isLastMonth || diffDays < 0) && String(inv.paymentStatus || '').toLowerCase() !== 'paid') {
-      graceList.push(`• *${inv.NoInvoice}* | ${cName} | ${totalFmt} (Akhir: ${noteObj.rental.akhir}, Status: ${inv.paymentStatus || 'pending'})`);
+    // Daftar invoice sewa selama 3 bulan terakhir
+    const invDate = new Date(inv.date || inv.$createdAt || akhir);
+    if (invDate >= threeMonthsAgo || akhir >= threeMonthsAgo) {
+      recentRentals.push(
+        `• *${inv.NoInvoice}* | ${cName}\n  Periode: ${noteObj.rental.awal || '-'} s/d ${noteObj.rental.akhir} | ${totalFmt} | Status: *${inv.paymentStatus || 'pending'}*`
+      );
     }
   }
 
-  const parts = ['📋 *LAPORAN SEWA TERDEKAT & MASA TENGGANG*'];
+  const parts = ['📋 *LAPORAN INVOICE SEWA*'];
   parts.push('');
   parts.push('*1. Invoice Baru Bulan Ini (H-2 Jatuh Tempo):*');
   parts.push(h2List.length > 0 ? h2List.join('\n') : '_Tidak ada sewa yang H-2 hari ini._');
   parts.push('');
-  parts.push('*2. Invoice Bulan Lalu / Masa Tenggang (Belum Lunas):*');
-  parts.push(graceList.length > 0 ? graceList.join('\n') : '_Tidak ada invoice masa tenggang._');
+  parts.push('*2. Daftar Invoice Sewa 3 Bulan Terakhir:*');
+  parts.push(recentRentals.length > 0 ? recentRentals.join('\n') : '_Tidak ada invoice sewa dalam 3 bulan terakhir._');
 
   return parts.join('\n');
 }
