@@ -76,17 +76,40 @@ export async function POST(request) {
 
     const now = new Date();
     const noInvoice = `INV/PBM/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
+    const clientNameStr = extracted.clientName || 'Klien WhatsApp';
+    let clientHash = 0;
+    for (let i = 0; i < clientNameStr.length; i++) {
+      clientHash = ((clientHash << 5) - clientHash) + clientNameStr.charCodeAt(i);
+      clientHash |= 0;
+    }
+    const numericClientId = Math.abs(clientHash) || Math.floor(Math.random() * 100000);
+    const isoDate = extracted.date ? new Date(extracted.date).toISOString() : now.toISOString();
+    const tbArr = items.map(i => i.tb || '');
+    const bgArr = items.map(i => i.bg || '');
+    const descArr = items.map(i => i.desc || '');
 
     const docData = {
+      invoiceId: Math.floor(Math.random() * 1000000000),
       NoInvoice: noInvoice,
-      clientName: extracted.clientName || 'Klien WhatsApp',
+      clientId: numericClientId,
+      clientName: [clientNameStr],
       clientAddress: extracted.clientAddress || '-',
       noPo: extracted.noPo || '-',
-      date: extracted.date || now.toISOString().split('T')[0],
-      totalAmount,
+      site: extracted.site || '-',
+      date: isoDate,
+      issueDate: isoDate,
       paymentStatus: 'pending',
       items: JSON.stringify(items),
-      note: JSON.stringify({ type: extracted.type || 'normal', source: 'whatsapp', site: extracted.site || '' }),
+      tb: JSON.stringify(tbArr),
+      bg: JSON.stringify(bgArr),
+      note: JSON.stringify({
+        type: extracted.type || 'normal',
+        rental: { awal: '', akhir: '' },
+        notes: 'Dibuat otomatis via WhatsApp',
+        desc: descArr,
+        flags: { showInv: true, showPo: true, showSite: true, showDate: true, showTbBg: true },
+      }),
+      totalAmount,
     };
 
     const savedDoc = await saveInvoiceToAppwrite(docData);
