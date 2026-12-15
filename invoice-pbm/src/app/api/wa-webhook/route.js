@@ -464,8 +464,22 @@ async function generateInvoicePdfBuffer(docData, items) {
   try {
     const logoPath = path.join(process.cwd(), 'public', 'logo.png');
     if (fs.existsSync(logoPath)) {
-      const logoB64 = fs.readFileSync(logoPath).toString('base64');
-      doc.addImage(`data:image/png;base64,${logoB64}`, 'PNG', marginL, 5, 30, 30);
+      const logoBuf = fs.readFileSync(logoPath);
+      const logoB64 = logoBuf.toString('base64');
+      let aspect = 1;
+      if (logoBuf.length >= 24 && logoBuf.toString('ascii', 12, 16) === 'IHDR') {
+        const w = logoBuf.readUInt32BE(16);
+        const h = logoBuf.readUInt32BE(20);
+        if (w > 0 && h > 0) aspect = w / h;
+      }
+      let lH = 30;
+      let lW = lH * aspect;
+      if (lW > 44) {
+        lW = 44;
+        lH = lW / aspect;
+      }
+      const lY = 4 + (32 - lH) / 2;
+      doc.addImage(`data:image/png;base64,${logoB64}`, 'PNG', marginL, lY, lW, lH);
       logoLoaded = true;
     }
   } catch {}
