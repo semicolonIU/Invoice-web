@@ -107,6 +107,12 @@ export async function POST(request) {
     const bgArr = items.map(i => i.bg || '');
     const descArr = items.map(i => i.desc || '');
 
+    const cleanItems = items.map(i => ({
+      name: i.name || '',
+      qty: Number(i.qty) || 1,
+      price: Number(i.price) || 0,
+    }));
+
     const docData = {
       invoiceId: Math.floor(Math.random() * 1000000000),
       NoInvoice: noInvoice,
@@ -118,13 +124,13 @@ export async function POST(request) {
       date: isoDate,
       issueDate: isoDate,
       paymentStatus: 'pending',
-      items: JSON.stringify(items),
+      items: JSON.stringify(cleanItems),
       tb: JSON.stringify(tbArr),
       bg: JSON.stringify(bgArr),
       note: JSON.stringify({
         type: extracted.type || 'normal',
-        rental: { awal: '', akhir: '' },
-        notes: 'Dibuat otomatis via WhatsApp',
+        rental: { awal: extracted.sewaAwal || '', akhir: extracted.sewaAkhir || '' },
+        notes: extracted.notes || '',
         desc: descArr,
         flags: { showInv: true, showPo: true, showSite: true, showDate: true, showTbBg: true },
       }),
@@ -203,7 +209,7 @@ Rules:
 - items: one object per line item.
 
 JSON schema:
-{"clientName":"","clientAddress":"","noPo":"","site":"","date":"YYYY-MM-DD","type":"normal","items":[{"name":"","qty":1,"price":0,"tb":"","bg":"","desc":""}]}`;
+{"clientName":"","clientAddress":"","noPo":"","site":"","date":"YYYY-MM-DD","type":"normal","sewaAwal":"","sewaAkhir":"","notes":"","items":[{"name":"","qty":1,"price":0,"tb":"","bg":"","desc":""}]}`;
 
   const result = await model.generateContent([
     { inlineData: { mimeType: 'application/pdf', data: base64Data } },
