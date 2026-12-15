@@ -739,6 +739,17 @@ async function generateInvoicePdfBuffer(docData, items) {
   doc.setFont('helvetica', 'bold');
   doc.text('CV. PUTRA BANUA MANDIRI', pageW - marginR - 25, finalY + 24, { align: 'center' });
 
+  // Footer samar
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(160, 160, 160);
+  doc.text(
+    'Dokumen ini digenerate otomatis oleh sistem CV. Putra Banua Mandiri · Sah tanpa tanda tangan basah',
+    pageW / 2,
+    288,
+    { align: 'center' }
+  );
+
   return Buffer.from(doc.output('arraybuffer'));
 }
 
