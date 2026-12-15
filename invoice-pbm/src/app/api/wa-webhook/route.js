@@ -86,7 +86,43 @@ export async function POST(request) {
     // 2. Ekstrak data invoice menggunakan Gemini AI
     const extracted = await extractInvoiceFromPdf(base64Data);
 
-    // 3. Hitung total & simpan ke Appwrite
+    // 3. Cek apakah No. PO yang sama persis sudah ada di Appwrite
+    const poNumber = (extracted.noPo || '').trim();
+    let existingDoc = null;
+    if (poNumber && poNumber !== '-') {
+      existingDoc = await findInvoiceByPo(poNumber);
+    }
+
+    if (existingDoc) {
+      const existingItems = (() => {
+        try {
+          return typeof existingDoc.items === 'string' ? JSON.parse(existingDoc.items) : (existingDoc.items || []);
+        } catch {
+          return [];
+        }
+      })();
+      const existingClient = Array.isArray(existingDoc.clientName) ? existingDoc.clientName[0] : (existingDoc.clientName || '-');
+      const formattedTotal = new Intl.NumberFormat('id-ID', {
+        style: 'currency',
+        currency: 'IDR',
+        minimumFractionDigits: 0,
+      }).format(Number(existingDoc.totalAmount) || 0);
+
+      const caption = [
+        `ℹ️ *Invoice dengan No. PO ${poNumber} sudah ada!*`,
+        `• *No. Invoice:* ${existingDoc.NoInvoice}`,
+        `• *Klien:* ${existingClient}`,
+        `• *Total:* ${formattedTotal}`,
+      ].join('\n');
+
+      const pdfOutBuffer = generateInvoicePdfBuffer(existingDoc, existingItems);
+      const safeFilename = `${String(existingDoc.NoInvoice || 'invoice').replace(/\//g, '-')}.pdf`;
+      await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfOutBuffer, safeFilename, caption);
+
+      return NextResponse.json({ status: 'existing', invoiceId: existingDoc.$id }, { status: 200 });
+    }
+
+    // 4. Hitung total & simpan ke Appwrite jika belum ada
     const items = Array.isArray(extracted.items) ? extracted.items : [];
     const totalAmount = items.reduce((sum, item) => {
       return sum + (Number(item.qty) || 1) * (Number(item.price) || 0);
@@ -216,6 +252,20 @@ JSON schema:
   ]);
 
   return JSON.parse(result.response.text());
+}
+
+async function findInvoiceByPo(noPo) {
+  const client = new Client()
+    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
+    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID || '');
+
+  const databases = new Databases(client);
+  const res = await databases.listDocuments(
+    process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || '',
+    process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_ID || '',
+    [Query.equal('noPo', noPo), Query.limit(1)]
+  );
+  return res.documents?.[0] || null;
 }
 
 async function saveInvoiceToAppwrite(data) {
