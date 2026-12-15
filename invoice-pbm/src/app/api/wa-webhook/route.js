@@ -399,103 +399,323 @@ async function handleCheckRentalInvoices() {
 
 async function generateInvoicePdfBuffer(docData, items) {
   const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+
+  // === ECO-FRIENDLY PALETTE (sama persis dengan pdf.js) ===
+  const ink = [45, 45, 45];
+  const headerBg = [255, 255, 255];
+  const accentBar = [100, 100, 100];
+  const midGray = [120, 120, 120];
+  const lineGray = [210, 210, 210];
+  const rowAlt = [252, 252, 252];
+  const boxBg = [250, 250, 250];
+  const darkText = [30, 30, 30];
+  const lightFill = [240, 242, 245];
+
+  const pageW = 210;
+  const marginL = 15;
+  const marginR = 15;
   const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
 
-  // 1. Logo
+  // Parse note, tb, bg
+  let flags = { showInv: true, showPo: true, showSite: true, showDate: true, showTbBg: true };
+  let invType = 'normal';
+  let rental = { awal: '', akhir: '' };
+  let tbArr = [];
+  let bgArr = [];
+  let descArr = [];
+  let noteText = '';
+  try {
+    const noteObj = docData.note ? (typeof docData.note === 'string' ? JSON.parse(docData.note) : docData.note) : null;
+    const tbColRaw = docData.tb ? (typeof docData.tb === 'string' ? JSON.parse(docData.tb) : docData.tb) : null;
+    const bgColRaw = docData.bg ? (typeof docData.bg === 'string' ? JSON.parse(docData.bg) : docData.bg) : null;
+    if (noteObj) {
+      flags = noteObj.flags || flags;
+      invType = noteObj.type || 'normal';
+      rental = noteObj.rental || rental;
+      tbArr = Array.isArray(tbColRaw) ? tbColRaw : (noteObj.tb || []);
+      bgArr = Array.isArray(bgColRaw) ? bgColRaw : (noteObj.bg || []);
+      descArr = noteObj.desc || [];
+      noteText = noteObj.notes || '';
+    }
+  } catch {}
+
+  const isRental = invType === 'rental';
+  const cNamePDF = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
+  const cAddrPDF = docData.clientAddress || '-';
+  const invNum = (flags.showInv !== false) ? (docData.NoInvoice || '').toString() : '';
+  const invDate = (flags.showDate !== false && docData.date) ? new Date(docData.date).toLocaleDateString('id-ID') : '';
+
+  // HEADER
+  doc.setFillColor(...headerBg);
+  doc.rect(0, 0, pageW, 40, 'F');
+  doc.setDrawColor(...lineGray);
+  doc.setLineWidth(0.15);
+  doc.line(marginL, 40.5, pageW - marginR, 40.5);
+
+  let logoLoaded = false;
   try {
     const logoPath = path.join(process.cwd(), 'public', 'logo.png');
     if (fs.existsSync(logoPath)) {
       const logoB64 = fs.readFileSync(logoPath).toString('base64');
-      doc.addImage(`data:image/png;base64,${logoB64}`, 'PNG', 15, 12, 22, 22);
+      doc.addImage(`data:image/png;base64,${logoB64}`, 'PNG', marginL, 5, 30, 30);
+      logoLoaded = true;
     }
   } catch {}
+  if (!logoLoaded) {
+    doc.setFillColor(220, 220, 220);
+    doc.roundedRect(marginL, 6, 24, 32, 3, 3, 'F');
+    doc.setTextColor(...ink);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(11);
+    doc.text('PBM', marginL + 12, 22, { align: 'center' });
+  }
 
-  // 2. Header
-  doc.setFontSize(16);
+  const compX = marginL + 35;
+  const startY = 12;
+  doc.setTextColor(35, 35, 35);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text('CV PUTRA BANUA MANDIRI', 42, 20);
-  doc.setFontSize(9);
+  doc.setFontSize(15);
+  doc.text('CV. PUTRA BANUA MANDIRI', compX, startY);
+
+  doc.setTextColor(...accentBar);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.text('GENERAL KONTRAKTOR BARANG DAN JASA', compX, startY + 5.5);
+
+  doc.setDrawColor(...lineGray);
+  doc.setLineWidth(0.1);
+  doc.line(compX, startY + 7.5, compX + 50, startY + 7.5);
+
   doc.setFont('helvetica', 'normal');
-  doc.setTextColor(100, 116, 139);
-  doc.text('General Contractor, Supplier & Marine Services', 42, 25);
+  doc.setFontSize(7);
+  doc.setTextColor(...midGray);
+  doc.text('JL. PENASTANI RT.001/RW.001, DS. BAKTI, KEC. BATU BENAWA,', compX, startY + 12);
+  doc.text('KAB. HULU SUNGAI TENGAH, KALIMANTAN SELATAN.', compX, startY + 16);
 
-  doc.setFontSize(18);
+  doc.setFontSize(7.5);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(37, 99, 235);
-  doc.text('INVOICE', 195, 22, { align: 'right' });
-
-  doc.setDrawColor(226, 232, 240);
-  doc.line(15, 38, 195, 38);
-
-  // 3. Metadata
-  doc.setFontSize(9.5);
-  doc.setTextColor(30, 41, 59);
-  const clientName = Array.isArray(docData.clientName) ? docData.clientName[0] : (docData.clientName || '-');
-  doc.setFont('helvetica', 'bold');
-  doc.text('Kepada Yth:', 15, 46);
+  doc.setTextColor(...ink);
+  doc.text('Hubungi:', compX, startY + 24);
   doc.setFont('helvetica', 'normal');
-  doc.text(clientName, 15, 51);
-  doc.text(String(docData.clientAddress || '-').slice(0, 70), 15, 56);
+  doc.setTextColor(...midGray);
+  doc.text('0852-4822-2271   |   wawankaluan@gmail.com', compX + 12, startY + 24);
 
-  doc.text(`No. Invoice : ${docData.NoInvoice}`, 125, 46);
-  doc.text(`Tanggal     : ${String(docData.date || '').split('T')[0]}`, 125, 51);
-  doc.text(`No. PO      : ${docData.noPo || '-'}`, 125, 56);
-  doc.text(`Site        : ${docData.site || '-'}`, 125, 61);
+  // BADGE
+  const badgeW = 40;
+  const badgeH = 14;
+  const badgeX = pageW - marginR - badgeW;
+  const badgeY = 6;
+  doc.setDrawColor(...ink);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(badgeX, badgeY, badgeW, badgeH, 2, 2, 'D');
+  doc.setFillColor(...lightFill);
+  doc.roundedRect(badgeX + 0.5, badgeY + 0.5, badgeW - 1, badgeH - 1, 2, 2, 'F');
+  doc.setTextColor(...ink);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(14);
+  doc.text('INVOICE', badgeX + (badgeW / 2), badgeY + 9.5, { align: 'center' });
 
-  // 4. Table with autoTable
-  const tableBody = items.map((item, idx) => {
-    const qty = Number(item.qty) || 1;
-    const price = Number(item.price) || 0;
-    return [
-      String(idx + 1),
-      String(item.name || '-'),
-      String(qty),
-      fmtRp(price),
-      fmtRp(qty * price),
-    ];
-  });
+  // CLIENT & INVOICE INFO SECTION
+  const secY = 44;
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...midGray);
+  doc.text('KEPADA', marginL, secY + 5);
+  doc.setDrawColor(...lineGray);
+  doc.setLineWidth(0.2);
+  doc.line(marginL, secY + 6.5, marginL + 80, secY + 6.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(12);
+  doc.setTextColor(...darkText);
+  const nameLines = doc.splitTextToSize(cNamePDF, 95);
+  doc.text(nameLines, marginL, secY + 13);
+
+  const addrStartY = secY + 13 + (nameLines.length * 5.5) + 1;
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(...midGray);
+  const addrLines = doc.splitTextToSize(cAddrPDF, 85);
+  doc.text(addrLines, marginL, addrStartY);
+
+  const showPo = !isRental && (flags.showPo !== false) && !!docData.noPo && docData.noPo.trim().toUpperCase() !== 'NO-ENTRY' && docData.noPo.trim() !== '' && docData.noPo.trim() !== '-';
+  const showSite = !isRental && (flags.showSite !== false) && !!docData.site && docData.site.trim() !== '' && docData.site.trim() !== '-';
+  const showRental = isRental && rental.awal && rental.akhir;
+
+  const rowH = 12;
+  let boxH = rowH;
+  if (showPo) boxH += rowH;
+  if (showSite) boxH += rowH;
+  if (showRental) boxH += rowH;
+
+  const clientInfoH = 13 + (nameLines.length * 5.5) + (addrLines.length * 4.5);
+  const boxX = pageW - marginR - 80;
+  const boxY = secY + 1;
+  const boxW = 80;
+
+  doc.setFillColor(...boxBg);
+  doc.setDrawColor(...lineGray);
+  doc.setLineWidth(0.3);
+  doc.roundedRect(boxX, boxY, boxW, boxH, 2, 2, 'FD');
+
+  let currentY = boxY;
+  if (flags.showDate !== false) {
+    doc.line(boxX + boxW / 2, boxY, boxX + boxW / 2, boxY + rowH);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...midGray);
+    doc.text('NO. INVOICE', boxX + 4, currentY + 4.5);
+    doc.text('TANGGAL', boxX + boxW / 2 + 4, currentY + 4.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+    doc.text(invNum, boxX + 4, currentY + 9.5);
+    doc.text(invDate, boxX + boxW / 2 + 4, currentY + 9.5);
+  } else {
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...midGray);
+    doc.text('NO. INVOICE', boxX + 4, currentY + 4.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+    doc.text(invNum, boxX + 4, currentY + 9.5);
+  }
+  currentY += rowH;
+
+  if (showPo) {
+    doc.setDrawColor(...lineGray); doc.line(boxX, currentY, boxX + boxW, currentY);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...midGray);
+    doc.text('NO. PO', boxX + 4, currentY + 4.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+    doc.text(doc.splitTextToSize(String(docData.noPo), boxW - 8), boxX + 4, currentY + 9.5);
+    currentY += rowH;
+  }
+  if (showSite) {
+    doc.setDrawColor(...lineGray); doc.line(boxX, currentY, boxX + boxW, currentY);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...midGray);
+    doc.text('SITE', boxX + 4, currentY + 4.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+    doc.text(doc.splitTextToSize(String(docData.site), boxW - 8), boxX + 4, currentY + 9.5);
+    currentY += rowH;
+  }
+  if (showRental) {
+    doc.setDrawColor(...lineGray); doc.line(boxX, currentY, boxX + boxW, currentY);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5); doc.setTextColor(...midGray);
+    doc.text('PERIODE SEWA', boxX + 4, currentY + 4.5);
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...ink);
+    doc.text(`${new Date(rental.awal).toLocaleDateString('id-ID')} s/d ${new Date(rental.akhir).toLocaleDateString('id-ID')}`, boxX + 4, currentY + 9.5);
+  }
+
+  // ITEMS TABLE
+  const tableY = secY + Math.max(boxH + 5, clientInfoH + 2);
+  const showTbBgCol = isRental || (flags.showTbBg !== false);
+  let tHead, tableBody, tColStyles;
+
+  if (showTbBgCol) {
+    tHead = [['#', 'Uraian Pekerjaan / Barang', 'Qty', 'Harga Satuan', isRental ? 'Keterangan' : 'TB/BG', 'Subtotal']];
+    tableBody = items.map((item, i) => {
+      const tbData = tbArr[i] !== undefined ? tbArr[i] : item.tb;
+      const bgData = bgArr[i] !== undefined ? bgArr[i] : item.bg;
+      const descData = descArr[i] !== undefined ? descArr[i] : item.desc;
+      return [
+        i + 1,
+        item.name,
+        item.qty,
+        fmtRp(item.price),
+        isRental ? (descData || '-') : ((tbData || 'NO-ENTRY') + ' / \n' + (bgData || 'NO-ENTRY')),
+        fmtRp((Number(item.qty) || 1) * (Number(item.price) || 0)),
+      ];
+    });
+    tColStyles = {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 'auto' },
+      2: { cellWidth: 15, halign: 'center' },
+      3: { cellWidth: 28, halign: 'right' },
+      4: { cellWidth: 34, halign: isRental ? 'left' : 'center' },
+      5: { cellWidth: 31, halign: 'right' },
+    };
+  } else {
+    tHead = [['#', 'Uraian Pekerjaan / Barang', 'Qty', 'Harga Satuan', 'Subtotal']];
+    tableBody = items.map((item, i) => [
+      i + 1,
+      item.name,
+      item.qty,
+      fmtRp(item.price),
+      fmtRp((Number(item.qty) || 1) * (Number(item.price) || 0)),
+    ]);
+    tColStyles = {
+      0: { cellWidth: 10, halign: 'center' },
+      1: { cellWidth: 'auto' },
+      2: { cellWidth: 15, halign: 'center' },
+      3: { cellWidth: 32, halign: 'right' },
+      4: { cellWidth: 35, halign: 'right' },
+    };
+  }
 
   autoTable(doc, {
-    startY: 68,
-    head: [['No', 'Deskripsi / Item', 'Qty', 'Harga Satuan', 'Subtotal']],
+    startY: tableY,
+    head: tHead,
     body: tableBody,
-    theme: 'grid',
-    headStyles: { fillColor: [37, 99, 235], textColor: 255, fontStyle: 'bold', fontSize: 9 },
-    bodyStyles: { fontSize: 9, textColor: [30, 41, 59] },
-    columnStyles: {
-      0: { halign: 'center', cellWidth: 12 },
-      2: { halign: 'center', cellWidth: 16 },
-      3: { halign: 'right', cellWidth: 36 },
-      4: { halign: 'right', cellWidth: 38 },
-    },
-    margin: { left: 15, right: 15 },
+    theme: 'plain',
+    headStyles: { fillColor: lightFill, textColor: ink, fontStyle: 'bold', fontSize: 8.5, cellPadding: { top: 5, bottom: 5, left: 4, right: 4 } },
+    bodyStyles: { fontSize: 8.5, textColor: ink, cellPadding: { top: 4, bottom: 4, left: 4, right: 4 }, valign: 'middle' },
+    alternateRowStyles: { fillColor: rowAlt },
+    styles: { lineWidth: 0, overflow: 'linebreak' },
+    columnStyles: tColStyles,
+    margin: { left: marginL, right: marginR },
   });
 
-  const finalY = (doc.lastAutoTable?.finalY || 120) + 8;
+  const tableEndY = doc.lastAutoTable.finalY;
+  doc.setDrawColor(...lineGray);
+  doc.setLineWidth(0.3);
+  doc.line(marginL, tableEndY + 1, pageW - marginR, tableEndY + 1);
 
-  // 5. Total & QR Code
-  doc.setFontSize(11);
+  let finalY = tableEndY + 8;
+
+  // TOTAL PANEL
+  const totalBoxX = pageW - marginR - 80;
+  doc.setFillColor(...lightFill);
+  doc.setDrawColor(...ink);
+  doc.setLineWidth(0.5);
+  doc.roundedRect(totalBoxX, finalY, 80, 16, 2, 2, 'FD');
+  doc.setTextColor(...ink);
   doc.setFont('helvetica', 'bold');
-  doc.setTextColor(15, 23, 42);
-  doc.text(`TOTAL AKHIR: ${fmtRp(docData.totalAmount)}`, 195, finalY, { align: 'right' });
+  doc.setFontSize(9);
+  doc.text('TOTAL TAGIHAN', totalBoxX + 5, finalY + 10);
+  doc.setFontSize(12);
+  doc.text(fmtRp(docData.totalAmount), totalBoxX + 75, finalY + 10, { align: 'right' });
 
+  // PAYMENT INFO
+  const payY = finalY + 4;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...midGray);
+  doc.text('METODE PEMBAYARAN', marginL, payY);
+  doc.setDrawColor(...lineGray); doc.setLineWidth(0.2);
+  doc.line(marginL, payY + 1.5, marginL + 60, payY + 1.5);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(...ink);
+  doc.text('Bank MANDIRI', marginL, payY + 7);
+  doc.setFont('helvetica', 'bold');
+  doc.text('9000018394503', marginL, payY + 13);
+  doc.setFont('helvetica', 'normal'); doc.setTextColor(...midGray);
+  doc.text('a.n. Erwansyah', marginL, payY + 19);
+
+  finalY = payY + 28;
+
+  if (noteText && noteText.trim() !== '') {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8); doc.setTextColor(...midGray);
+    doc.text('CATATAN:', marginL, finalY);
+    doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); doc.setTextColor(...ink);
+    const splitNotes = doc.splitTextToSize(noteText, 180);
+    doc.text(splitNotes, marginL, finalY + 5);
+    finalY += 5 + (splitNotes.length * 4.5) + 8;
+  }
+
+  // QR CODE & SIGNATURE
   try {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://invoice-pbm.vercel.app';
     const verifyUrl = `${appUrl}/verify.html?id=${docData.$id || docData.invoiceId || ''}`;
     const qrDataUrl = await QRCode.toDataURL(verifyUrl, { width: 120, margin: 1 });
-    doc.addImage(qrDataUrl, 'PNG', 15, finalY + 4, 24, 24);
-    doc.setFontSize(7.5);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(100, 116, 139);
-    doc.text('Scan untuk verifikasi keaslian', 15, finalY + 31);
+    doc.addImage(qrDataUrl, 'PNG', marginL, finalY, 22, 22);
+    doc.setFontSize(7); doc.setFont('helvetica', 'normal'); doc.setTextColor(...midGray);
+    doc.text('Scan untuk verifikasi', marginL, finalY + 26);
   } catch {}
 
-  doc.setFontSize(9);
-  doc.setTextColor(30, 41, 59);
-  doc.text('Hormat Kami,', 165, finalY + 12, { align: 'center' });
+  doc.setFontSize(9); doc.setTextColor(...ink);
+  doc.text('Hormat Kami,', pageW - marginR - 25, finalY + 6, { align: 'center' });
   doc.setFont('helvetica', 'bold');
-  doc.text('CV PUTRA BANUA MANDIRI', 165, finalY + 30, { align: 'center' });
+  doc.text('CV. PUTRA BANUA MANDIRI', pageW - marginR - 25, finalY + 24, { align: 'center' });
 
   return Buffer.from(doc.output('arraybuffer'));
 }
