@@ -92,7 +92,9 @@ export async function POST(request) {
     }, 0);
 
     const now = new Date();
-    const noInvoice = `INV/PBM/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
+    const yy = String(now.getFullYear()).slice(-2);
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    const noInvoice = `INV/${yy}${mm}/${String(Date.now()).slice(-4)}`;
     const clientNameStr = extracted.clientName || 'Klien WhatsApp';
     let clientHash = 0;
     for (let i = 0; i < clientNameStr.length; i++) {
@@ -274,7 +276,7 @@ async function handleCheckRentalInvoices() {
       const newAwal = akhir.toISOString().split('T')[0];
       const nextMonth = new Date(akhir.getFullYear(), akhir.getMonth() + 1, akhir.getDate());
       const newAkhir = nextMonth.toISOString().split('T')[0];
-      const newNo = `SW/PBM/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
+      const newNo = `SW/${String(now.getFullYear()).slice(-2)}${String(now.getMonth() + 1).padStart(2, '0')}/${String(Date.now()).slice(-4)}`;
 
       const newDoc = await saveInvoiceToAppwrite({
         invoiceId: Math.floor(Math.random() * 1000000000),
