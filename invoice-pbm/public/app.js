@@ -585,7 +585,7 @@ function createItemRow(id) {
         </div>
         <div class="form-group price-col" style="margin-bottom:0">
             <label>Harga (Rp)</label>
-            <input type="number" class="item-price" value="0" required oninput="calculateTotal()">
+            <input type="text" inputmode="numeric" class="item-price" value="0" required oninput="formatPriceInput(this)">
         </div>
         <div class="form-group item-extra-col" style="margin-bottom:0; width: 120px;">
             <label>TB</label>
@@ -624,9 +624,34 @@ window.removeItemRow = function(id) {
     calculateTotal();
 }
 
+window.parsePriceValue = function(val) {
+    return parseFloat(String(val || '0').replace(/\./g, '').replace(/,/g, '.')) || 0;
+}
+
+window.formatPriceInput = function(input) {
+    const raw = String(input.value || '');
+    const isNeg = raw.trim().startsWith('-');
+    const digits = raw.replace(/[^0-9]/g, '');
+    if (!digits) {
+        input.value = isNeg ? '-' : '';
+        calculateTotal();
+        return;
+    }
+    const num = parseInt(digits, 10);
+    input.value = (isNeg ? '-' : '') + num.toLocaleString('id-ID');
+    calculateTotal();
+}
+
 window.addDepositRefundRow = function() {
-    addItemRow({ name: 'Pengembalian Dana Uang Jaminan (isi nominal minus, misal -1000000)', qty: 1, price: 0 });
-    notify('Baris pengembalian uang jaminan ditambahkan. Masukkan nominal negatif (contoh: -1000000) untuk mengurangi total.', 'info');
+    addItemRow();
+    const rows = document.querySelectorAll('.item-row');
+    const lastRow = rows[rows.length - 1];
+    if (lastRow) {
+        lastRow.querySelector('.item-name').value = 'PENGEMBALIAN UANG JAMINAN';
+        lastRow.querySelector('.item-qty').value = 1;
+        lastRow.querySelector('.item-price').value = (-500000).toLocaleString('id-ID');
+        calculateTotal();
+    }
 }
 
 window.calculateTotal = function() {
@@ -634,7 +659,7 @@ window.calculateTotal = function() {
     const rows = document.querySelectorAll('.item-row');
     rows.forEach(row => {
         const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-        const price = parseFloat(row.querySelector('.item-price').value) || 0;
+        const price = parsePriceValue(row.querySelector('.item-price').value);
         total += (qty * price);
     });
     document.getElementById('grand-total').textContent = isPrivacyMode ? '***.***.***' : total.toLocaleString('id-ID');
@@ -651,7 +676,7 @@ window.roundTotal = function() {
     let total = 0;
     rows.forEach(row => {
         const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
-        const price = parseFloat(row.querySelector('.item-price').value) || 0;
+        const price = parsePriceValue(row.querySelector('.item-price').value);
         total += (qty * price);
     });
 
@@ -1552,7 +1577,7 @@ function getInvoiceFormData() {
         items.push({
             name:  row.querySelector('.item-name').value,
             qty:   Number(row.querySelector('.item-qty').value),
-            price: Number(row.querySelector('.item-price').value)
+            price: parsePriceValue(row.querySelector('.item-price').value)
         });
         tbArr.push(row.querySelector('.item-tb').value.trim() || "NO-ENTRY");
         bgArr.push(row.querySelector('.item-bg').value.trim() || "NO-ENTRY");
