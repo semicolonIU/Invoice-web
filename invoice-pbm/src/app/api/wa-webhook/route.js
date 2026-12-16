@@ -423,9 +423,12 @@ async function handleGenerateRecapReport(textBody = '') {
   } catch {}
 
   doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(30, 41, 59);
-  doc.text('CV PUTRA BANUA MANDIRI', startX, 17);
-  doc.setFontSize(9.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
-  doc.text('REKAPITULASI ANALITIK & LAPORAN KEUANGAN BISNIS', startX, 24);
+  doc.text('CV. PUTRA BANUA MANDIRI', startX, 14);
+  doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(79, 70, 229);
+  doc.text('GENERAL KONTRAKTOR BARANG DAN JASA', startX, 19);
+  doc.setFontSize(7.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
+  doc.text('JL. PENASTANI RT.001/RW.001, DS. BAKTI, KEC. BATU BENAWA, KAB. HULU SUNGAI TENGAH, KALIMANTAN SELATAN', startX, 23.5);
+  doc.text('REKAPITULASI ANALITULASI ANALITIK & LAPORAN KEUANGAN BISNIS'.replace('REKAPITULASI ANALITULASI ', 'REKAPITULASI '), startX, 29);
   doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.5); doc.line(15, 34, 195, 34);
 
   const dateStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
