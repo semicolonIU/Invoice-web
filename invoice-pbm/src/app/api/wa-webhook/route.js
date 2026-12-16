@@ -378,7 +378,22 @@ async function handleGenerateRecapReport(textBody = '') {
     });
 
     addGrouped(clientTotals, cName, 0, amount, 1);
-    if (isRental) addGrouped(rentalClientTotals, cName, 0, amount, 1);
+    if (isRental) {
+      addGrouped(rentalClientTotals, cName, 0, amount, 1);
+      const normClient = String(cName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+      if (normClient && rentalClientTotals[normClient]) {
+        if (!rentalClientTotals[normClient].periods) rentalClientTotals[normClient].periods = [];
+        try {
+          const noteData = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
+          if (noteData?.rental?.awal && noteData?.rental?.akhir) {
+            const pStr = `${noteData.rental.awal} s/d ${noteData.rental.akhir}`;
+            if (!rentalClientTotals[normClient].periods.includes(pStr)) {
+              rentalClientTotals[normClient].periods.push(pStr);
+            }
+          }
+        } catch {}
+      }
+    }
 
     const monthKey = `${invDate.getFullYear()}-${String(invDate.getMonth() + 1).padStart(2, '0')}`;
     if (!monthlySummary[monthKey]) {
@@ -481,7 +496,7 @@ async function handleGenerateRecapReport(textBody = '') {
   addSectionTable('Rekap Semua Barang / Pekerjaan Terjual:', ['No', 'Nama Barang / Pekerjaan', 'Jumlah Terjual', 'Total Nominal'], Object.values(itemTotals).sort((a, b) => b.qty - a.qty).map((d, i) => [String(i + 1), d.label, `${d.qty} Unit`, fmtRp(d.total)]), [37, 99, 235]);
   addSectionTable('Rekapitulasi per Site / Lokasi Proyek:', ['No', 'Nama Site', 'Jumlah Invoice', 'Total Omset'], Object.values(siteTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count} Inv`, fmtRp(d.total)]), [14, 116, 144]);
   addSectionTable('Rekapitulasi per Armada (TB / BG):', ['No', 'Armada (TB / BG)', 'Frekuensi', 'Total Nominal'], Object.values(fleetTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count}x`, fmtRp(d.total)]), [109, 40, 217]);
-  addSectionTable('Rekapitulasi Pelanggan Sewa:', ['No', 'Nama Pelanggan Sewa', 'Jumlah Invoice', 'Total Sewa'], Object.values(rentalClientTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count} Inv`, fmtRp(d.total)]), [245, 158, 11]);
+  addSectionTable('Rekapitulasi Pelanggan Sewa:', ['No', 'Nama Pelanggan Sewa', 'Periode Sewa', 'Jumlah', 'Total Sewa'], Object.values(rentalClientTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, (d.periods && d.periods.length > 0) ? d.periods.join('\n') : '-', `${d.count} Inv`, fmtRp(d.total)]), [245, 158, 11]);
   addSectionTable('Top 5 Pelanggan Paling Aktif:', ['Nama Pelanggan', 'Jumlah Invoice', 'Total Transaksi'], Object.values(clientTotals).sort((a, b) => b.total - a.total).slice(0, 5).map(d => [d.label, `${d.count} Invoice`, fmtRp(d.total)]), [16, 185, 129]);
 
   const filename = `Laporan_Rekap_PBM_${now.toISOString().split('T')[0]}.pdf`;

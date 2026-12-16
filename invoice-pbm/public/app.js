@@ -3264,6 +3264,19 @@ async function downloadAnalyticsPDF() {
             addGrouped(clientTotals, cName, 0, amount, 1);
             if (isRental) {
                 addGrouped(rentalClientTotals, cName, 0, amount, 1);
+                const normClient = String(cName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+                if (normClient && rentalClientTotals[normClient]) {
+                    if (!rentalClientTotals[normClient].periods) rentalClientTotals[normClient].periods = [];
+                    try {
+                        const noteData = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
+                        if (noteData?.rental?.awal && noteData?.rental?.akhir) {
+                            const pStr = `${noteData.rental.awal} s/d ${noteData.rental.akhir}`;
+                            if (!rentalClientTotals[normClient].periods.includes(pStr)) {
+                                rentalClientTotals[normClient].periods.push(pStr);
+                            }
+                        }
+                    } catch {}
+                }
             }
 
             const monthKey = `${invDate.getFullYear()}-${String(invDate.getMonth() + 1).padStart(2, '0')}`;
@@ -3544,7 +3557,13 @@ async function downloadAnalyticsPDF() {
         // 4e. Rekap Pelanggan Sewa
         const rentalClientArr = Object.values(rentalClientTotals)
             .sort((a, b) => b.total - a.total)
-            .map((d, idx) => [String(idx + 1), d.label, `${d.count} Inv`, formatRupiah(d.total, 'Rp ', true)]);
+            .map((d, idx) => [
+                String(idx + 1),
+                d.label,
+                (d.periods && d.periods.length > 0) ? d.periods.join('\n') : '-',
+                `${d.count} Inv`,
+                formatRupiah(d.total, 'Rp ', true)
+            ]);
 
         if (rentalClientArr.length > 0) {
             if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
@@ -3552,7 +3571,7 @@ async function downloadAnalyticsPDF() {
             doc.text('Rekapitulasi Pelanggan Sewa:', 15, lastY);
             runAutoTable({
                 startY: lastY + 4,
-                head: [['No', 'Nama Pelanggan Sewa', 'Jumlah Invoice', 'Total Sewa']],
+                head: [['No', 'Nama Pelanggan Sewa', 'Periode Sewa', 'Jumlah', 'Total Sewa']],
                 body: rentalClientArr,
                 theme: 'striped',
                 headStyles: { fillColor: [245, 158, 11], textColor: [255, 255, 255], fontStyle: 'bold' },
