@@ -57,7 +57,7 @@ export async function POST(request) {
     if (message.type === 'text') {
       const textBody = (message.text?.body || '').toLowerCase();
       if (/laporan|rekap/.test(textBody)) {
-        const { pdfBuffer, filename, caption } = await handleGenerateRecapReport();
+        const { pdfBuffer, filename, caption } = await handleGenerateRecapReport(textBody);
         await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfBuffer, filename);
         await sendWhatsAppText(phoneNumberId, waToken, from, caption);
         return NextResponse.json({ status: 'sent_recap' }, { status: 200 });
@@ -280,7 +280,7 @@ async function saveInvoiceToAppwrite(data) {
   );
 }
 
-async function handleGenerateRecapReport() {
+async function handleGenerateRecapReport(textBody = '') {
   const client = new Client()
     .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
     .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID || '');
@@ -288,17 +288,41 @@ async function handleGenerateRecapReport() {
   const dbId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || '';
   const colId = process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_ID || '';
 
-  let docs = [];
+  let allDocs = [];
   let lastId = null;
   while (true) {
     const q = [Query.orderDesc('$createdAt'), Query.limit(100)];
     if (lastId) q.push(Query.cursorAfter(lastId));
     const res = await databases.listDocuments(dbId, colId, q);
     const batch = res.documents || [];
-    docs = docs.concat(batch);
+    allDocs = allDocs.concat(batch);
     if (batch.length < 100) break;
     lastId = batch[batch.length - 1].$id;
   }
+
+  const now = new Date();
+  let cutoffDate = null;
+  let rangeLabel = 'Semua Waktu';
+  if (/minggu|pekan|7\s*hari/.test(textBody)) {
+    cutoffDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
+    rangeLabel = '7 Hari Terakhir (Mingguan)';
+  } else if (/6\s*bulan/.test(textBody)) {
+    cutoffDate = new Date(now.getFullYear(), now.getMonth() - 6, now.getDate());
+    rangeLabel = '6 Bulan Terakhir';
+  } else if (/3\s*bulan/.test(textBody)) {
+    cutoffDate = new Date(now.getFullYear(), now.getMonth() - 3, now.getDate());
+    rangeLabel = '3 Bulan Terakhir';
+  } else if (/tahun|12\s*bulan/.test(textBody)) {
+    cutoffDate = new Date(now.getFullYear() - 1, now.getMonth(), now.getDate());
+    rangeLabel = '1 Tahun Terakhir';
+  } else if (/bulan/.test(textBody)) {
+    cutoffDate = new Date(now.getFullYear(), now.getMonth(), 1);
+    rangeLabel = 'Bulan Ini';
+  }
+
+  const docs = cutoffDate
+    ? allDocs.filter(inv => new Date(inv.date || inv.$createdAt || 0) >= cutoffDate)
+    : allDocs;
 
   const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
   let totalOmset = 0, normalTotal = 0, rentalTotal = 0, normalCount = 0, rentalCount = 0;
@@ -389,14 +413,13 @@ async function handleGenerateRecapReport() {
   doc.text('REKAPITULASI ANALITIK & LAPORAN KEUANGAN BISNIS', startX, 24);
   doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.5); doc.line(15, 34, 195, 34);
 
-  const now = new Date();
   const dateStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
   doc.setFillColor(248, 250, 252); doc.roundedRect(15, 36, 180, 26, 3, 3, 'F');
   doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(79, 70, 229);
   doc.text('RINGKASAN EKSEKUTIF', 20, 43);
   doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
   doc.text(`Tanggal Dicetak: ${dateStr}`, 20, 50);
-  doc.text('Periode Data: Semua Waktu', 20, 57);
+  doc.text(`Periode Data: ${rangeLabel}`, 20, 57);
   doc.text('Dicetak Oleh: WhatsApp Bot', 110, 43);
   doc.text(`Total Transaksi: ${docs.length} Invoice`, 110, 50);
 
@@ -462,7 +485,7 @@ async function handleGenerateRecapReport() {
   addSectionTable('Top 5 Pelanggan Paling Aktif:', ['Nama Pelanggan', 'Jumlah Invoice', 'Total Transaksi'], Object.values(clientTotals).sort((a, b) => b.total - a.total).slice(0, 5).map(d => [d.label, `${d.count} Invoice`, fmtRp(d.total)]), [16, 185, 129]);
 
   const filename = `Laporan_Rekap_PBM_${now.toISOString().split('T')[0]}.pdf`;
-  const caption = `📊 *Laporan Rekapitulasi Bisnis CV. Putra Banua Mandiri*\n• *Total Transaksi:* ${docs.length} Invoice\n• *Total Omset:* ${fmtRp(totalOmset)}\n• *Reguler:* ${normalCount} Inv (${fmtRp(normalTotal)})\n• *Sewa:* ${rentalCount} Inv (${fmtRp(rentalTotal)})`;
+  const caption = `📊 *Laporan Rekapitulasi Bisnis CV. Putra Banua Mandiri*\n• *Periode:* ${rangeLabel}\n• *Total Transaksi:* ${docs.length} Invoice\n• *Total Omset:* ${fmtRp(totalOmset)}\n• *Reguler:* ${normalCount} Inv (${fmtRp(normalTotal)})\n• *Sewa:* ${rentalCount} Inv (${fmtRp(rentalTotal)})`;
   return { pdfBuffer: Buffer.from(doc.output('arraybuffer')), filename, caption };
 }
 
