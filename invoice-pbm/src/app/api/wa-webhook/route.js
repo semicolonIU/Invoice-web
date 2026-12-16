@@ -53,9 +53,15 @@ export async function POST(request) {
       return NextResponse.json({ status: 'config_missing' }, { status: 200 });
     }
 
-    // Handle perintah teks: cek invoice sewa terdekat & masa tenggang
+    // Handle perintah teks: laporan rekap PDF atau cek invoice sewa terdekat
     if (message.type === 'text') {
       const textBody = (message.text?.body || '').toLowerCase();
+      if (/laporan|rekap/.test(textBody)) {
+        const { pdfBuffer, filename, caption } = await handleGenerateRecapReport();
+        await sendWhatsAppDocument(phoneNumberId, waToken, from, pdfBuffer, filename);
+        await sendWhatsAppText(phoneNumberId, waToken, from, caption);
+        return NextResponse.json({ status: 'sent_recap' }, { status: 200 });
+      }
       if (/cek|sewa|terdekat|jatuh tempo|masa tenggang|tagihan/.test(textBody)) {
         const reply = await handleCheckRentalInvoices();
         await sendWhatsAppText(phoneNumberId, waToken, from, reply);
@@ -65,7 +71,7 @@ export async function POST(request) {
         phoneNumberId,
         waToken,
         from,
-        'Kirim file *PDF* untuk buat invoice otomatis, atau ketik *"cek sewa terdekat"* untuk cek jatuh tempo H-2 & masa tenggang.'
+        'Kirim file *PDF* untuk buat invoice otomatis, ketik *"cek sewa terdekat"* untuk cek jatuh tempo H-2, atau ketik *"laporan rekap"* untuk mengunduh laporan PDF.'
       );
       return NextResponse.json({ status: 'text_help' }, { status: 200 });
     }
@@ -272,6 +278,192 @@ async function saveInvoiceToAppwrite(data) {
     ID.unique(),
     data
   );
+}
+
+async function handleGenerateRecapReport() {
+  const client = new Client()
+    .setEndpoint(process.env.NEXT_PUBLIC_APPWRITE_ENDPOINT || 'https://cloud.appwrite.io/v1')
+    .setProject(process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID || '');
+  const databases = new Databases(client);
+  const dbId = process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID || '';
+  const colId = process.env.NEXT_PUBLIC_APPWRITE_COLLECTION_ID || '';
+
+  let docs = [];
+  let lastId = null;
+  while (true) {
+    const q = [Query.orderDesc('$createdAt'), Query.limit(100)];
+    if (lastId) q.push(Query.cursorAfter(lastId));
+    const res = await databases.listDocuments(dbId, colId, q);
+    const batch = res.documents || [];
+    docs = docs.concat(batch);
+    if (batch.length < 100) break;
+    lastId = batch[batch.length - 1].$id;
+  }
+
+  const fmtRp = (n) => 'Rp ' + (Number(n) || 0).toLocaleString('id-ID');
+  let totalOmset = 0, normalTotal = 0, rentalTotal = 0, normalCount = 0, rentalCount = 0;
+  let depositRefundTotal = 0, depositRefundCount = 0;
+  const clientTotals = {}, rentalClientTotals = {}, monthlySummary = {}, itemTotals = {}, siteTotals = {}, fleetTotals = {};
+
+  const addGrouped = (map, rawKey, qtyDelta, totalDelta, countDelta = 1) => {
+    const clean = String(rawKey || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return;
+    const norm = clean.toUpperCase();
+    if (!map[norm]) map[norm] = { label: clean, qty: 0, total: 0, count: 0 };
+    map[norm].qty += qtyDelta;
+    map[norm].total += totalDelta;
+    map[norm].count += countDelta;
+  };
+
+  docs.forEach(inv => {
+    const amount = Number(inv.totalAmount) || 0;
+    const invDate = new Date(inv.date || inv.$createdAt || Date.now());
+    const cName = Array.isArray(inv.clientName) ? inv.clientName[0] : (inv.clientName || 'Tidak Diketahui');
+    totalOmset += amount;
+
+    let isRental = false, parsedItems = [], tbArr = [], bgArr = [];
+    try {
+      const data = typeof inv.items === 'string' ? JSON.parse(inv.items) : inv.items;
+      const noteData = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
+      isRental = (noteData && noteData.type === 'rental') || (data && data.type === 'rental') || (inv.NoInvoice && String(inv.NoInvoice).toUpperCase().startsWith('SW'));
+      parsedItems = Array.isArray(data) ? data : (Array.isArray(data?.itemList) ? data.itemList : []);
+      tbArr = inv.tb ? (typeof inv.tb === 'string' ? JSON.parse(inv.tb) : inv.tb) : [];
+      bgArr = inv.bg ? (typeof inv.bg === 'string' ? JSON.parse(inv.bg) : inv.bg) : [];
+    } catch {}
+
+    if (isRental) { rentalCount++; rentalTotal += amount; } else { normalCount++; normalTotal += amount; }
+
+    const siteName = String(inv.site || '').trim();
+    if (siteName && siteName !== '-' && siteName.toUpperCase() !== 'NO-ENTRY') addGrouped(siteTotals, siteName, 0, amount, 1);
+
+    parsedItems.forEach((it, idx) => {
+      const name = String(it?.name || '').trim();
+      if (!name) return;
+      const qty = Number(it.qty) || 1;
+      const price = Number(it.price) || 0;
+      const sub = qty * price;
+      addGrouped(itemTotals, name, qty, sub, 1);
+      if (name.toUpperCase().includes('UANG JAMINAN') || price < 0) {
+        depositRefundTotal += Math.abs(sub);
+        depositRefundCount += 1;
+      }
+      const tb = String(tbArr[idx] || it.tb || '').trim();
+      const bg = String(bgArr[idx] || it.bg || '').trim();
+      const fleetKey = [tb, bg].filter(x => x && x !== '-' && x.toUpperCase() !== 'NO-ENTRY').join(' / ');
+      if (fleetKey) addGrouped(fleetTotals, fleetKey, 0, sub, 1);
+    });
+
+    addGrouped(clientTotals, cName, 0, amount, 1);
+    if (isRental) addGrouped(rentalClientTotals, cName, 0, amount, 1);
+
+    const monthKey = `${invDate.getFullYear()}-${String(invDate.getMonth() + 1).padStart(2, '0')}`;
+    if (!monthlySummary[monthKey]) {
+      monthlySummary[monthKey] = { label: invDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }), total: 0, normal: 0, rental: 0, count: 0 };
+    }
+    monthlySummary[monthKey].total += amount;
+    monthlySummary[monthKey].count += 1;
+    if (isRental) monthlySummary[monthKey].rental += amount; else monthlySummary[monthKey].normal += amount;
+  });
+
+  const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+  let startX = 15;
+  try {
+    const logoPath = path.join(process.cwd(), 'public', 'logo.png');
+    if (fs.existsSync(logoPath)) {
+      const logoBuf = fs.readFileSync(logoPath);
+      let aspect = 1;
+      if (logoBuf.length >= 24 && logoBuf.toString('ascii', 12, 16) === 'IHDR') {
+        const w = logoBuf.readUInt32BE(16), h = logoBuf.readUInt32BE(20);
+        if (w > 0 && h > 0) aspect = w / h;
+      }
+      let logoH = 22, logoW = logoH * aspect;
+      if (logoW > 42) { logoW = 42; logoH = logoW / aspect; }
+      doc.addImage(`data:image/png;base64,${logoBuf.toString('base64')}`, 'PNG', 15, 8 + (24 - logoH) / 2, logoW, logoH);
+      startX = 15 + logoW + 8;
+    }
+  } catch {}
+
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(14); doc.setTextColor(30, 41, 59);
+  doc.text('CV PUTRA BANUA MANDIRI', startX, 17);
+  doc.setFontSize(9.5); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 116, 139);
+  doc.text('REKAPITULASI ANALITIK & LAPORAN KEUANGAN BISNIS', startX, 24);
+  doc.setDrawColor(226, 232, 240); doc.setLineWidth(0.5); doc.line(15, 34, 195, 34);
+
+  const now = new Date();
+  const dateStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+  doc.setFillColor(248, 250, 252); doc.roundedRect(15, 36, 180, 26, 3, 3, 'F');
+  doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(79, 70, 229);
+  doc.text('RINGKASAN EKSEKUTIF', 20, 43);
+  doc.setFont('helvetica', 'normal'); doc.setTextColor(71, 85, 105);
+  doc.text(`Tanggal Dicetak: ${dateStr}`, 20, 50);
+  doc.text('Periode Data: Semua Waktu', 20, 57);
+  doc.text('Dicetak Oleh: WhatsApp Bot', 110, 43);
+  doc.text(`Total Transaksi: ${docs.length} Invoice`, 110, 50);
+
+  const avgPerInv = docs.length > 0 ? Math.round(totalOmset / docs.length) : 0;
+  autoTable(doc, {
+    startY: 66,
+    head: [['Rekapitulasi Keseluruhan & Tipe Invoice', 'Nilai / Nominal', 'Keterangan']],
+    body: [
+      ['Total Omset Keseluruhan', fmtRp(totalOmset), `${docs.length} total invoice`],
+      ['Rekap Invoice Reguler', fmtRp(normalTotal), `${normalCount} invoice reguler`],
+      ['Rekap Invoice Sewa', fmtRp(rentalTotal), `${rentalCount} invoice sewa`],
+      ['Rata-Rata Nilai per Invoice', fmtRp(avgPerInv), 'Rata-rata transaksi'],
+      ['Pengembalian Uang Jaminan', fmtRp(depositRefundTotal), `${depositRefundCount} item pengembalian`],
+      ['Total Pelanggan Aktif', `${Object.keys(clientTotals).length} Pelanggan`, 'Mitra bisnis terdaftar']
+    ],
+    theme: 'striped',
+    headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: { fontSize: 9, cellPadding: 3 },
+  });
+  let lastY = doc.lastAutoTable?.finalY || 120;
+
+  const sortedMonthKeys = Object.keys(monthlySummary).sort();
+  const monthlyDataArr = sortedMonthKeys.slice().reverse().map((k) => {
+    const item = monthlySummary[k];
+    const idxAsc = sortedMonthKeys.indexOf(k);
+    let momStr = '-';
+    if (idxAsc > 0) {
+      const prevTotal = monthlySummary[sortedMonthKeys[idxAsc - 1]].total;
+      if (prevTotal > 0) {
+        const pct = Math.round(((item.total - prevTotal) / prevTotal) * 100);
+        momStr = `${pct >= 0 ? '+' : ''}${pct}%`;
+      }
+    }
+    return [item.label, `${item.count} Inv`, fmtRp(item.total), fmtRp(item.normal), fmtRp(item.rental), momStr];
+  });
+
+  if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 41, 59);
+  doc.text('Detail Rekapitulasi per Bulan (Reguler vs Sewa):', 15, lastY);
+  autoTable(doc, {
+    startY: lastY + 4,
+    head: [['Bulan / Tahun', 'Jumlah', 'Total Omset', 'Invoice Reguler', 'Invoice Sewa', 'MoM']],
+    body: monthlyDataArr,
+    theme: 'grid',
+    headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+    styles: { fontSize: 8, cellPadding: 3 },
+  });
+  lastY = doc.lastAutoTable?.finalY || lastY + 50;
+
+  const addSectionTable = (title, head, body, fillColor) => {
+    if (!body || body.length === 0) return;
+    if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 41, 59);
+    doc.text(title, 15, lastY);
+    autoTable(doc, { startY: lastY + 4, head: [head], body, theme: 'striped', headStyles: { fillColor, textColor: [255, 255, 255], fontStyle: 'bold' }, styles: { fontSize: 8.5, cellPadding: 3 } });
+    lastY = doc.lastAutoTable?.finalY || lastY + 50;
+  };
+
+  addSectionTable('Rekap Semua Barang / Pekerjaan Terjual:', ['No', 'Nama Barang / Pekerjaan', 'Jumlah Terjual', 'Total Nominal'], Object.values(itemTotals).sort((a, b) => b.qty - a.qty).map((d, i) => [String(i + 1), d.label, `${d.qty} Unit`, fmtRp(d.total)]), [37, 99, 235]);
+  addSectionTable('Rekapitulasi per Site / Lokasi Proyek:', ['No', 'Nama Site', 'Jumlah Invoice', 'Total Omset'], Object.values(siteTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count} Inv`, fmtRp(d.total)]), [14, 116, 144]);
+  addSectionTable('Rekapitulasi per Armada (TB / BG):', ['No', 'Armada (TB / BG)', 'Frekuensi', 'Total Nominal'], Object.values(fleetTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count}x`, fmtRp(d.total)]), [109, 40, 217]);
+  addSectionTable('Rekapitulasi Pelanggan Sewa:', ['No', 'Nama Pelanggan Sewa', 'Jumlah Invoice', 'Total Sewa'], Object.values(rentalClientTotals).sort((a, b) => b.total - a.total).map((d, i) => [String(i + 1), d.label, `${d.count} Inv`, fmtRp(d.total)]), [245, 158, 11]);
+  addSectionTable('Top 5 Pelanggan Paling Aktif:', ['Nama Pelanggan', 'Jumlah Invoice', 'Total Transaksi'], Object.values(clientTotals).sort((a, b) => b.total - a.total).slice(0, 5).map(d => [d.label, `${d.count} Invoice`, fmtRp(d.total)]), [16, 185, 129]);
+
+  const filename = `Laporan_Rekap_PBM_${now.toISOString().split('T')[0]}.pdf`;
+  const caption = `📊 *Laporan Rekapitulasi Bisnis CV. Putra Banua Mandiri*\n• *Total Transaksi:* ${docs.length} Invoice\n• *Total Omset:* ${fmtRp(totalOmset)}\n• *Reguler:* ${normalCount} Inv (${fmtRp(normalTotal)})\n• *Sewa:* ${rentalCount} Inv (${fmtRp(rentalTotal)})`;
+  return { pdfBuffer: Buffer.from(doc.output('arraybuffer')), filename, caption };
 }
 
 async function handleCheckRentalInvoices() {

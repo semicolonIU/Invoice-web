@@ -3189,6 +3189,7 @@ async function downloadAnalyticsPDF() {
         let rentalCount = 0;
         let normalCount = 0;
         const clientTotals = {};
+        const rentalClientTotals = {};
         const monthlySummary = {};
         const itemTotals = {};
         const siteTotals = {};
@@ -3261,6 +3262,9 @@ async function downloadAnalyticsPDF() {
             });
 
             addGrouped(clientTotals, cName, 0, amount, 1);
+            if (isRental) {
+                addGrouped(rentalClientTotals, cName, 0, amount, 1);
+            }
 
             const monthKey = `${invDate.getFullYear()}-${String(invDate.getMonth() + 1).padStart(2, '0')}`;
             if (!monthlySummary[monthKey]) {
@@ -3532,6 +3536,26 @@ async function downloadAnalyticsPDF() {
                 body: fleetArr,
                 theme: 'striped',
                 headStyles: { fillColor: [109, 40, 217], textColor: [255, 255, 255], fontStyle: 'bold' },
+                styles: { fontSize: 8.5, cellPadding: 3 }
+            });
+            lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : lastY + 50;
+        }
+
+        // 4e. Rekap Pelanggan Sewa
+        const rentalClientArr = Object.values(rentalClientTotals)
+            .sort((a, b) => b.total - a.total)
+            .map((d, idx) => [String(idx + 1), d.label, `${d.count} Inv`, formatRupiah(d.total, 'Rp ', true)]);
+
+        if (rentalClientArr.length > 0) {
+            if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
+            doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor(30, 41, 59);
+            doc.text('Rekapitulasi Pelanggan Sewa:', 15, lastY);
+            runAutoTable({
+                startY: lastY + 4,
+                head: [['No', 'Nama Pelanggan Sewa', 'Jumlah Invoice', 'Total Sewa']],
+                body: rentalClientArr,
+                theme: 'striped',
+                headStyles: { fillColor: [245, 158, 11], textColor: [255, 255, 255], fontStyle: 'bold' },
                 styles: { fontSize: 8.5, cellPadding: 3 }
             });
             lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : lastY + 50;
