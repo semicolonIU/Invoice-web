@@ -3315,7 +3315,7 @@ async function downloadAnalyticsPDF() {
 
         // 2. Report Meta Box
         doc.setFillColor(248, 250, 252);
-        doc.roundedRect(15, 36, 180, 22, 3, 3, 'F');
+        doc.roundedRect(15, 36, 180, 26, 3, 3, 'F');
 
         doc.setFontSize(9);
         doc.setFont('helvetica', 'bold');
@@ -3325,6 +3325,10 @@ async function downloadAnalyticsPDF() {
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
         doc.text(`Tanggal Dicetak: ${dateStr}`, 20, 50);
+        const rangeLabel = (typeof analyticsRangeMonths !== 'undefined' && analyticsRangeMonths > 0)
+            ? `${analyticsRangeMonths} Bulan Terakhir`
+            : 'Semua Waktu';
+        doc.text(`Periode Data: ${rangeLabel}`, 20, 57);
         const userName = (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : 'Administrator';
         doc.text(`Dicetak Oleh: ${userName}`, 110, 43);
         doc.text(`Total Transaksi: ${docs.length} Invoice`, 110, 50);
