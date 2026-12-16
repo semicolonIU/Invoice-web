@@ -3351,8 +3351,18 @@ async function downloadAnalyticsPDF() {
         // 3. Key Metrics Table (Autotable)
         let lastY = 63;
         const avgPerInv = docs.length > 0 ? Math.round(totalOmset / docs.length) : 0;
+        const kpiIconColors = [
+            [79, 70, 229],   // Total Omset (Indigo)
+            [16, 185, 129],  // Reguler (Emerald)
+            [245, 158, 11],  // Sewa (Amber)
+            [59, 130, 246],  // Rata-rata (Blue)
+            [239, 68, 68],   // Pengembalian Uang Jaminan (Red)
+            [139, 92, 246]   // Pelanggan Aktif (Purple)
+        ];
+        const kpiIconLabels = ['$', 'R', 'S', '~', '-', 'P'];
+
         runAutoTable({
-            startY: 63,
+            startY: 66,
             head: [['Rekapitulasi Keseluruhan & Tipe Invoice', 'Nilai / Nominal', 'Keterangan']],
             body: [
                 ['Total Omset Keseluruhan', formatRupiah(totalOmset, 'Rp ', true), `${docs.length} total invoice`],
@@ -3364,7 +3374,22 @@ async function downloadAnalyticsPDF() {
             ],
             theme: 'striped',
             headStyles: { fillColor: [79, 70, 229], textColor: [255, 255, 255], fontStyle: 'bold' },
-            styles: { fontSize: 9, cellPadding: 3 }
+            styles: { fontSize: 9, cellPadding: 3 },
+            columnStyles: { 0: { cellPadding: { top: 3, right: 3, bottom: 3, left: 10 } } },
+            didDrawCell: (data) => {
+                if (data.section === 'body' && data.column.index === 0) {
+                    const color = kpiIconColors[data.row.index] || [100, 116, 139];
+                    const sym = kpiIconLabels[data.row.index] || '•';
+                    const ix = data.cell.x + 2.5;
+                    const iy = data.cell.y + (data.cell.height / 2) - 2.3;
+                    doc.setFillColor(...color);
+                    doc.roundedRect(ix, iy, 4.6, 4.6, 1, 1, 'F');
+                    doc.setTextColor(255, 255, 255);
+                    doc.setFont('helvetica', 'bold');
+                    doc.setFontSize(7);
+                    doc.text(sym, ix + 2.3, iy + 3.3, { align: 'center' });
+                }
+            }
         });
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : 120;
 
