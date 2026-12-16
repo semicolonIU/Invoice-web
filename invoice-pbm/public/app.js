@@ -3196,6 +3196,16 @@ async function downloadAnalyticsPDF() {
         let depositRefundTotal = 0;
         let depositRefundCount = 0;
 
+        const addGrouped = (map, rawKey, qtyDelta, totalDelta, countDelta = 1) => {
+            const clean = String(rawKey || '').trim().replace(/\s+/g, ' ');
+            if (!clean) return;
+            const norm = clean.toUpperCase();
+            if (!map[norm]) map[norm] = { label: clean, qty: 0, total: 0, count: 0 };
+            map[norm].qty += qtyDelta;
+            map[norm].total += totalDelta;
+            map[norm].count += countDelta;
+        };
+
         docs.forEach(inv => {
             const amount = Number(inv.totalAmount) || 0;
             const invDate = new Date(inv.date || inv.$createdAt || Date.now());
@@ -3226,9 +3236,7 @@ async function downloadAnalyticsPDF() {
 
             const siteName = String(inv.site || '').trim();
             if (siteName && siteName !== '-' && siteName.toUpperCase() !== 'NO-ENTRY') {
-                if (!siteTotals[siteName]) siteTotals[siteName] = { count: 0, total: 0 };
-                siteTotals[siteName].count += 1;
-                siteTotals[siteName].total += amount;
+                addGrouped(siteTotals, siteName, 0, amount, 1);
             }
 
             parsedItems.forEach((it, idx) => {
@@ -3237,9 +3245,7 @@ async function downloadAnalyticsPDF() {
                 const qty = Number(it.qty) || 1;
                 const price = Number(it.price) || 0;
                 const sub = qty * price;
-                if (!itemTotals[name]) itemTotals[name] = { qty: 0, total: 0 };
-                itemTotals[name].qty += qty;
-                itemTotals[name].total += sub;
+                addGrouped(itemTotals, name, qty, sub, 1);
 
                 if (name.toUpperCase().includes('UANG JAMINAN') || price < 0) {
                     depositRefundTotal += Math.abs(sub);
@@ -3250,15 +3256,11 @@ async function downloadAnalyticsPDF() {
                 const bg = String(bgArr[idx] || it.bg || '').trim();
                 const fleetKey = [tb, bg].filter(x => x && x !== '-' && x.toUpperCase() !== 'NO-ENTRY').join(' / ');
                 if (fleetKey) {
-                    if (!fleetTotals[fleetKey]) fleetTotals[fleetKey] = { count: 0, total: 0 };
-                    fleetTotals[fleetKey].count += 1;
-                    fleetTotals[fleetKey].total += sub;
+                    addGrouped(fleetTotals, fleetKey, 0, sub, 1);
                 }
             });
 
-            if (!clientTotals[cName]) clientTotals[cName] = { total: 0, count: 0 };
-            clientTotals[cName].total += amount;
-            clientTotals[cName].count += 1;
+            addGrouped(clientTotals, cName, 0, amount, 1);
 
             const monthKey = `${invDate.getFullYear()}-${String(invDate.getMonth() + 1).padStart(2, '0')}`;
             if (!monthlySummary[monthKey]) {
@@ -3401,11 +3403,11 @@ async function downloadAnalyticsPDF() {
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : lastY + 60;
 
         // 4b. Rekap Semua Barang / Item Terjual
-        const itemsArr = Object.entries(itemTotals)
-            .sort((a, b) => b[1].qty - a[1].qty)
-            .map(([name, d], idx) => [
+        const itemsArr = Object.values(itemTotals)
+            .sort((a, b) => b.qty - a.qty)
+            .map((d, idx) => [
                 String(idx + 1),
-                name,
+                d.label,
                 `${d.qty} Unit`,
                 formatRupiah(d.total, 'Rp ', true)
             ]);
@@ -3434,9 +3436,9 @@ async function downloadAnalyticsPDF() {
         }
 
         // 4c. Rekap per Site / Lokasi Proyek
-        const siteArr = Object.entries(siteTotals)
-            .sort((a, b) => b[1].total - a[1].total)
-            .map(([site, d], idx) => [String(idx + 1), site, `${d.count} Inv`, formatRupiah(d.total, 'Rp ', true)]);
+        const siteArr = Object.values(siteTotals)
+            .sort((a, b) => b.total - a.total)
+            .map((d, idx) => [String(idx + 1), d.label, `${d.count} Inv`, formatRupiah(d.total, 'Rp ', true)]);
 
         if (siteArr.length > 0) {
             if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
@@ -3454,9 +3456,9 @@ async function downloadAnalyticsPDF() {
         }
 
         // 4d. Rekap per Armada (TB / BG)
-        const fleetArr = Object.entries(fleetTotals)
-            .sort((a, b) => b[1].total - a[1].total)
-            .map(([fleet, d], idx) => [String(idx + 1), fleet, `${d.count}x`, formatRupiah(d.total, 'Rp ', true)]);
+        const fleetArr = Object.values(fleetTotals)
+            .sort((a, b) => b.total - a.total)
+            .map((d, idx) => [String(idx + 1), d.label, `${d.count}x`, formatRupiah(d.total, 'Rp ', true)]);
 
         if (fleetArr.length > 0) {
             if (lastY + 45 > 280) { doc.addPage(); lastY = 15; } else { lastY += 10; }
@@ -3474,10 +3476,10 @@ async function downloadAnalyticsPDF() {
         }
 
         // 5. Top 5 Clients Table (SORTED NUMERICALLY)
-        const topClientsArr = Object.entries(clientTotals)
-            .sort((a, b) => b[1].total - a[1].total)
+        const topClientsArr = Object.values(clientTotals)
+            .sort((a, b) => b.total - a.total)
             .slice(0, 5)
-            .map(([name, d]) => [name, `${d.count} Invoice`, formatRupiah(d.total, 'Rp ', true)]);
+            .map(d => [d.label, `${d.count} Invoice`, formatRupiah(d.total, 'Rp ', true)]);
 
         if (lastY + 45 > 280) {
             doc.addPage();
