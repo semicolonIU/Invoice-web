@@ -2809,15 +2809,16 @@ function renderAnalyticsDashboard(docsTarget, skipAnimation = false) {
     renderMonthlyBreakdownTable(monthlySummary);
 }
 
-// Chart 1: Revenue Trend Bar Chart
+// Chart 1: Revenue Trend Interactive Line Chart with Gradient Fill
 function renderRevenueTrendChart(docs, monthsToShow = 6, skipAnimation = false) {
     const canvas = document.getElementById('chart-revenue-trend');
     if (!canvas || typeof Chart === 'undefined') return;
 
     const now = new Date();
     const monthLabels = [];
-    const monthlyPaid = Array(monthsToShow).fill(0);
-    const monthlyPending = Array(monthsToShow).fill(0);
+    const monthlyTotal = Array(monthsToShow).fill(0);
+    const monthlyNormal = Array(monthsToShow).fill(0);
+    const monthlyRental = Array(monthsToShow).fill(0);
 
     for (let i = monthsToShow - 1; i >= 0; i--) {
         const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
@@ -2827,16 +2828,18 @@ function renderRevenueTrendChart(docs, monthsToShow = 6, skipAnimation = false) 
     docs.forEach(inv => {
         const invDate = new Date(inv.date || inv.$createdAt);
         const amount = Number(inv.totalAmount) || 0;
-        const status = (inv.paymentStatus || 'pending').toLowerCase();
+        let isRental = false;
+        try {
+            const noteData = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
+            isRental = (noteData && noteData.type === 'rental') || (inv.NoInvoice && String(inv.NoInvoice).toUpperCase().startsWith('SW'));
+        } catch(e) {}
 
         for (let i = 0; i < monthsToShow; i++) {
             const targetDate = new Date(now.getFullYear(), now.getMonth() - (monthsToShow - 1 - i), 1);
             if (invDate.getFullYear() === targetDate.getFullYear() && invDate.getMonth() === targetDate.getMonth()) {
-                if (status === 'paid') {
-                    monthlyPaid[i] += amount;
-                } else {
-                    monthlyPending[i] += amount;
-                }
+                monthlyTotal[i] += amount;
+                if (isRental) monthlyRental[i] += amount;
+                else monthlyNormal[i] += amount;
                 break;
             }
         }
@@ -2844,41 +2847,80 @@ function renderRevenueTrendChart(docs, monthsToShow = 6, skipAnimation = false) 
 
     if (revenueChart) {
         revenueChart.data.labels = monthLabels;
-        revenueChart.data.datasets[0].data = monthlyPaid;
-        revenueChart.data.datasets[1].data = monthlyPending;
+        revenueChart.data.datasets[0].data = monthlyTotal;
+        revenueChart.data.datasets[1].data = monthlyNormal;
+        revenueChart.data.datasets[2].data = monthlyRental;
         revenueChart.update(skipAnimation ? 'none' : undefined);
         return;
     }
 
     const ctx = canvas.getContext('2d');
+    const gradTotal = ctx.createLinearGradient(0, 0, 0, 280);
+    gradTotal.addColorStop(0, 'rgba(79, 70, 229, 0.35)');
+    gradTotal.addColorStop(1, 'rgba(79, 70, 229, 0.0)');
+
+    const gradNormal = ctx.createLinearGradient(0, 0, 0, 280);
+    gradNormal.addColorStop(0, 'rgba(16, 185, 129, 0.20)');
+    gradNormal.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
+
     revenueChart = new Chart(ctx, {
-        type: 'bar',
+        type: 'line',
         data: {
             labels: monthLabels,
             datasets: [
                 {
-                    label: 'Nominal Lunas (Rp)',
-                    data: monthlyPaid,
-                    backgroundColor: '#10b981',
-                    borderRadius: 6,
-                    hoverBackgroundColor: '#059669'
+                    label: 'Total Omset (Rp)',
+                    data: monthlyTotal,
+                    borderColor: '#4f46e5',
+                    backgroundColor: gradTotal,
+                    fill: true,
+                    tension: 0.35,
+                    borderWidth: 3,
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#4f46e5',
+                    pointBorderWidth: 2.5
                 },
                 {
-                    label: 'Nominal Belum Lunas (Rp)',
-                    data: monthlyPending,
-                    backgroundColor: '#f59e0b',
-                    borderRadius: 6,
-                    hoverBackgroundColor: '#d97706'
+                    label: 'Reguler (Rp)',
+                    data: monthlyNormal,
+                    borderColor: '#10b981',
+                    backgroundColor: gradNormal,
+                    fill: true,
+                    tension: 0.35,
+                    borderWidth: 2,
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#10b981',
+                    pointBorderWidth: 2
+                },
+                {
+                    label: 'Sewa (Rp)',
+                    data: monthlyRental,
+                    borderColor: '#f59e0b',
+                    backgroundColor: 'transparent',
+                    fill: false,
+                    tension: 0.35,
+                    borderWidth: 2,
+                    borderDash: [5, 4],
+                    pointRadius: 4,
+                    pointHoverRadius: 6,
+                    pointBackgroundColor: '#ffffff',
+                    pointBorderColor: '#f59e0b',
+                    pointBorderWidth: 2
                 }
             ]
         },
         options: {
             responsive: true,
             maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
             plugins: {
                 legend: {
                     position: 'top',
-                    labels: { color: '#64748b', font: { size: 12, weight: '600' } }
+                    labels: { color: '#64748b', font: { size: 12, weight: '600' }, usePointStyle: true }
                 },
                 tooltip: {
                     callbacks: {
