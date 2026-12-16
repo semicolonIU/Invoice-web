@@ -3364,6 +3364,22 @@ async function downloadAnalyticsPDF() {
         });
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : 120;
 
+        // 3b. Embed Line Chart Pertumbuhan Bulanan ke PDF
+        if (typeof revenueChart !== 'undefined' && revenueChart && typeof revenueChart.toBase64Image === 'function') {
+            try {
+                const chartImg = revenueChart.toBase64Image('image/png', 1.0);
+                if (lastY + 78 > 280) { doc.addPage(); lastY = 15; } else { lastY += 8; }
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(10);
+                doc.setTextColor(30, 41, 59);
+                doc.text('Grafik Pertumbuhan Omset Bulanan:', 15, lastY);
+                doc.addImage(chartImg, 'PNG', 15, lastY + 3, 180, 65);
+                lastY = lastY + 70;
+            } catch (e) {
+                console.warn('Gagal menyematkan grafik ke PDF:', e);
+            }
+        }
+
         // 4. Monthly Rekap Table (Reguler vs Sewa + MoM Growth %)
         const sortedMonthKeys = Object.keys(monthlySummary).sort();
         const monthlyDataArr = sortedMonthKeys.slice().reverse().map((k) => {
