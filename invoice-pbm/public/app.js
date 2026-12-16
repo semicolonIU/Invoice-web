@@ -3142,40 +3142,47 @@ async function downloadAnalyticsPDF() {
 
         // Calculate Stats
         let totalOmset = 0;
-        let totalPaid = 0;
-        let totalPending = 0;
-        let paidCount = 0;
-        let pendingCount = 0;
+        let normalTotal = 0;
+        let rentalTotal = 0;
         let rentalCount = 0;
         let normalCount = 0;
         const clientTotals = {};
         const monthlySummary = {};
+        const itemTotals = {};
 
         docs.forEach(inv => {
             const amount = Number(inv.totalAmount) || 0;
-            const status = String(inv.paymentStatus || 'pending').toLowerCase();
             const invDate = new Date(inv.date || inv.$createdAt || Date.now());
             const cName = Array.isArray(inv.clientName) ? inv.clientName[0] : (inv.clientName || 'Tidak Diketahui');
 
             totalOmset += amount;
 
             let isRental = false;
+            let parsedItems = [];
             try {
                 const data = typeof inv.items === 'string' ? JSON.parse(inv.items) : inv.items;
                 const noteData = inv.note ? (typeof inv.note === 'string' ? JSON.parse(inv.note) : inv.note) : null;
                 isRental = (noteData && noteData.type === 'rental') || (data && data.type === 'rental') || (inv.NoInvoice && String(inv.NoInvoice).toUpperCase().startsWith('SW'));
+                parsedItems = Array.isArray(data) ? data : (Array.isArray(data?.itemList) ? data.itemList : []);
             } catch(e) {}
 
-            if (isRental) rentalCount++;
-            else normalCount++;
-
-            if (status === 'paid') {
-                totalPaid += amount;
-                paidCount++;
+            if (isRental) {
+                rentalCount++;
+                rentalTotal += amount;
             } else {
-                totalPending += amount;
-                pendingCount++;
+                normalCount++;
+                normalTotal += amount;
             }
+
+            parsedItems.forEach(it => {
+                const name = String(it?.name || '').trim();
+                if (!name) return;
+                const qty = Number(it.qty) || 1;
+                const price = Number(it.price) || 0;
+                if (!itemTotals[name]) itemTotals[name] = { qty: 0, total: 0 };
+                itemTotals[name].qty += qty;
+                itemTotals[name].total += (qty * price);
+            });
 
             if (!clientTotals[cName]) clientTotals[cName] = { total: 0, count: 0 };
             clientTotals[cName].total += amount;
@@ -3185,13 +3192,13 @@ async function downloadAnalyticsPDF() {
             if (!monthlySummary[monthKey]) {
                 monthlySummary[monthKey] = {
                     label: invDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }),
-                    total: 0, paid: 0, pending: 0, count: 0
+                    total: 0, normal: 0, rental: 0, count: 0
                 };
             }
             monthlySummary[monthKey].total += amount;
             monthlySummary[monthKey].count += 1;
-            if (status === 'paid') monthlySummary[monthKey].paid += amount;
-            else monthlySummary[monthKey].pending += amount;
+            if (isRental) monthlySummary[monthKey].rental += amount;
+            else monthlySummary[monthKey].normal += amount;
         });
 
         // 1. Header Banner PDF with enlarged proportional logo sizing
@@ -3265,15 +3272,15 @@ async function downloadAnalyticsPDF() {
 
         // 3. Key Metrics Table (Autotable)
         let lastY = 63;
+        const avgPerInv = docs.length > 0 ? Math.round(totalOmset / docs.length) : 0;
         runAutoTable({
             startY: 63,
-            head: [['Indikator Performa (KPI)', 'Nilai / Nominal', 'Keterangan']],
+            head: [['Rekapitulasi Keseluruhan & Tipe Invoice', 'Nilai / Nominal', 'Keterangan']],
             body: [
-                ['Total Omset Tagihan', formatRupiah(totalOmset, 'Rp ', true), `${docs.length} total invoice`],
-                ['Total Pendapatan Terbayar (Lunas)', formatRupiah(totalPaid, 'Rp ', true), `${paidCount} invoice lunas`],
-                ['Total Sisa Piutang (Belum Lunas/Jatuh Tempo)', formatRupiah(totalPending, 'Rp ', true), `${pendingCount} invoice belum lunas`],
-                ['Tingkat Pelunasan (Collection Rate)', `${docs.length > 0 ? Math.round((paidCount / docs.length) * 100) : 0}%`, `${paidCount} dari ${docs.length} lunas`],
-                ['Komposisi Tipe Transaksi', `${normalCount} Reguler / ${rentalCount} Sewa`, 'Distribusi tipe tagihan'],
+                ['Total Omset Keseluruhan', formatRupiah(totalOmset, 'Rp ', true), `${docs.length} total invoice`],
+                ['Rekap Invoice Reguler', formatRupiah(normalTotal, 'Rp ', true), `${normalCount} invoice reguler`],
+                ['Rekap Invoice Sewa', formatRupiah(rentalTotal, 'Rp ', true), `${rentalCount} invoice sewa`],
+                ['Rata-Rata Nilai per Invoice', formatRupiah(avgPerInv, 'Rp ', true), 'Rata-rata transaksi'],
                 ['Total Pelanggan Aktif', `${Object.keys(clientTotals).length} Pelanggan`, 'Mitra bisnis terdaftar']
             ],
             theme: 'striped',
@@ -3282,34 +3289,65 @@ async function downloadAnalyticsPDF() {
         });
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : 120;
 
-        // 4. Monthly Rekap Table
+        // 4. Monthly Rekap Table (Reguler vs Sewa)
         const monthlyDataArr = Object.keys(monthlySummary).sort().reverse().map(k => {
             const item = monthlySummary[k];
-            const rate = item.total > 0 ? Math.round((item.paid / item.total) * 100) : 0;
             return [
                 item.label,
                 `${item.count} Inv`,
                 formatRupiah(item.total, 'Rp ', true),
-                formatRupiah(item.paid, 'Rp ', true),
-                formatRupiah(item.pending, 'Rp ', true),
-                `${rate}%`
+                formatRupiah(item.normal, 'Rp ', true),
+                formatRupiah(item.rental, 'Rp ', true)
             ];
         });
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(10);
         doc.setTextColor(30, 41, 59);
-        doc.text('Detail Rekapitulasi per Bulan:', 15, lastY + 10);
+        doc.text('Detail Rekapitulasi per Bulan (Reguler vs Sewa):', 15, lastY + 10);
 
         runAutoTable({
             startY: lastY + 14,
-            head: [['Bulan / Tahun', 'Jumlah', 'Total Omset', 'Nominal Lunas', 'Sisa Piutang', 'Rate']],
+            head: [['Bulan / Tahun', 'Jumlah', 'Total Omset', 'Invoice Reguler', 'Invoice Sewa']],
             body: monthlyDataArr,
             theme: 'grid',
             headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
             styles: { fontSize: 8, cellPadding: 3 }
         });
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : lastY + 60;
+
+        // 4b. Rekap Semua Barang / Item Terjual
+        const itemsArr = Object.entries(itemTotals)
+            .sort((a, b) => b[1].qty - a[1].qty)
+            .map(([name, d], idx) => [
+                String(idx + 1),
+                name,
+                `${d.qty} Unit`,
+                formatRupiah(d.total, 'Rp ', true)
+            ]);
+
+        if (itemsArr.length > 0) {
+            if (lastY + 45 > 280) {
+                doc.addPage();
+                lastY = 15;
+            } else {
+                lastY = lastY + 10;
+            }
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(10);
+            doc.setTextColor(30, 41, 59);
+            doc.text('Rekap Semua Barang / Pekerjaan Terjual:', 15, lastY);
+
+            runAutoTable({
+                startY: lastY + 4,
+                head: [['No', 'Nama Barang / Pekerjaan', 'Jumlah Terjual', 'Total Nominal']],
+                body: itemsArr,
+                theme: 'striped',
+                headStyles: { fillColor: [37, 99, 235], textColor: [255, 255, 255], fontStyle: 'bold' },
+                styles: { fontSize: 8.5, cellPadding: 3 }
+            });
+            lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : lastY + 50;
+        }
 
         // 5. Top 5 Clients Table (SORTED NUMERICALLY)
         const topClientsArr = Object.entries(clientTotals)
