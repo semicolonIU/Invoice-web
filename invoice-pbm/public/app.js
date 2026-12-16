@@ -3351,15 +3351,36 @@ async function downloadAnalyticsPDF() {
         // 3. Key Metrics Table (Autotable)
         let lastY = 63;
         const avgPerInv = docs.length > 0 ? Math.round(totalOmset / docs.length) : 0;
-        const kpiIconColors = [
-            [79, 70, 229],   // Total Omset (Indigo)
-            [16, 185, 129],  // Reguler (Emerald)
-            [245, 158, 11],  // Sewa (Amber)
-            [59, 130, 246],  // Rata-rata (Blue)
-            [239, 68, 68],   // Pengembalian Uang Jaminan (Red)
-            [139, 92, 246]   // Pelanggan Aktif (Purple)
+        // Render 6 Heroicons (outline, satu warna tema #4f46e5) ke PNG DataURL untuk jsPDF
+        const heroPaths = [
+            // 0: Total Omset (banknotes)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M2.25 18.75a60.07 60.07 0 0 1 15.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 0 1 3 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 0 0-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 0 1-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 0 0 3 15h-.75M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm3 0h.008v.008H18V10.5Zm-12 0h.008v.008H6V10.5Z" />',
+            // 1: Reguler (document-text)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 0 0-3.375-3.375h-1.5A1.125 1.125 0 0 1 13.5 7.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 0 0-9-9Z" />',
+            // 2: Sewa (calendar-days)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 0 1 2.25-2.25h13.5A2.25 2.25 0 0 1 21 7.5v11.25m-18 0A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75m-18 0v-7.5A2.25 2.25 0 0 1 5.25 9h13.5A2.25 2.25 0 0 1 21 11.25v7.5" />',
+            // 3: Rata-rata (chart-bar)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M3 13.125C3 12.504 3.504 12 4.125 12h2.25c.621 0 1.125.504 1.125 1.125v6.75C7.5 20.496 6.996 21 6.375 21h-2.25A1.125 1.125 0 0 1 3 19.875v-6.75ZM9.75 8.625c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125v11.25c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V8.625ZM16.5 4.125c0-.621.504-1.125 1.125-1.125h2.25C20.496 3 21 3.504 21 4.125v15.75c0 .621-.504 1.125-1.125 1.125h-2.25a1.125 1.125 0 0 1-1.125-1.125V4.125Z" />',
+            // 4: Pengembalian Uang Jaminan (arrow-uturn-left)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M9 15 3 9m0 0 6-6M3 9h12a6 6 0 0 1 0 12h-3" />',
+            // 5: Pelanggan Aktif (users)
+            '<path stroke-linecap="round" stroke-linejoin="round" d="M15 19.128a9.38 9.38 0 0 0 2.625.372 9.337 9.337 0 0 0 4.121-.952 4.125 4.125 0 0 0-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 0 1 8.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0 1 11.964-3.07M12 6.375a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0Zm8.25 2.25a2.625 2.625 0 1 1-5.25 0 2.625 2.625 0 0 1 5.25 0Z" />'
         ];
-        const kpiIconLabels = ['$', 'R', 'S', '~', '-', 'P'];
+        const heroIconImgs = await Promise.all(heroPaths.map(p => new Promise((resolve) => {
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="#4f46e5" width="48" height="48">${p}</svg>`;
+            const img = new Image();
+            const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            img.onload = () => {
+                const c = document.createElement('canvas');
+                c.width = 48; c.height = 48;
+                c.getContext('2d').drawImage(img, 0, 0, 48, 48);
+                URL.revokeObjectURL(url);
+                resolve(c.toDataURL('image/png'));
+            };
+            img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+            img.src = url;
+        })));
 
         runAutoTable({
             startY: 66,
@@ -3378,16 +3399,12 @@ async function downloadAnalyticsPDF() {
             columnStyles: { 0: { cellPadding: { top: 3, right: 3, bottom: 3, left: 10 } } },
             didDrawCell: (data) => {
                 if (data.section === 'body' && data.column.index === 0) {
-                    const color = kpiIconColors[data.row.index] || [100, 116, 139];
-                    const sym = kpiIconLabels[data.row.index] || '•';
-                    const ix = data.cell.x + 2.5;
-                    const iy = data.cell.y + (data.cell.height / 2) - 2.3;
-                    doc.setFillColor(...color);
-                    doc.roundedRect(ix, iy, 4.6, 4.6, 1, 1, 'F');
-                    doc.setTextColor(255, 255, 255);
-                    doc.setFont('helvetica', 'bold');
-                    doc.setFontSize(7);
-                    doc.text(sym, ix + 2.3, iy + 3.3, { align: 'center' });
+                    const iconData = heroIconImgs[data.row.index];
+                    if (iconData) {
+                        const ix = data.cell.x + 2.5;
+                        const iy = data.cell.y + (data.cell.height / 2) - 2.3;
+                        doc.addImage(iconData, 'PNG', ix, iy, 4.6, 4.6);
+                    }
                 }
             }
         });
