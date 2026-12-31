@@ -2615,8 +2615,17 @@ function highlightField(id) {
    Business Health Analytics Engine
    ========================================================================== */
 
+let analyticsCustomStart = '';
+let analyticsCustomEnd = '';
+
 window.setAnalyticsRange = function(months) {
     analyticsRangeMonths = months;
+    analyticsCustomStart = '';
+    analyticsCustomEnd = '';
+    const startEl = document.getElementById('analytics-date-start');
+    const endEl = document.getElementById('analytics-date-end');
+    if (startEl) startEl.value = '';
+    if (endEl) endEl.value = '';
     
     // Update active button state
     document.querySelectorAll('.analytics-range-btn').forEach(btn => {
@@ -2632,6 +2641,15 @@ window.setAnalyticsRange = function(months) {
     renderAnalyticsDashboard();
 };
 
+window.setAnalyticsCustomDateRange = function() {
+    analyticsCustomStart = document.getElementById('analytics-date-start')?.value || '';
+    analyticsCustomEnd = document.getElementById('analytics-date-end')?.value || '';
+    if (analyticsCustomStart || analyticsCustomEnd) {
+        document.querySelectorAll('.analytics-range-btn').forEach(btn => btn.classList.remove('active'));
+    }
+    renderAnalyticsDashboard();
+};
+
 function renderAnalyticsDashboard(docsTarget, skipAnimation = false) {
     const docs = docsTarget || (statsData.length > 0 ? statsData : currentInvoices);
     if (!docs || docs.length === 0) return;
@@ -2640,9 +2658,18 @@ function renderAnalyticsDashboard(docsTarget, skipAnimation = false) {
     const currentYear = now.getFullYear();
     const currentMonth = now.getMonth();
 
-    // Filter documents by analyticsRangeMonths if > 0
+    // Filter documents by custom date range or analyticsRangeMonths
     let filteredDocs = docs;
-    if (analyticsRangeMonths > 0) {
+    if (analyticsCustomStart || analyticsCustomEnd) {
+        const startD = analyticsCustomStart ? new Date(analyticsCustomStart + 'T00:00:00') : null;
+        const endD = analyticsCustomEnd ? new Date(analyticsCustomEnd + 'T23:59:59') : null;
+        filteredDocs = docs.filter(inv => {
+            const d = new Date(inv.date || inv.$createdAt);
+            if (startD && d < startD) return false;
+            if (endD && d > endD) return false;
+            return true;
+        });
+    } else if (analyticsRangeMonths > 0) {
         const cutoffDate = new Date();
         cutoffDate.setMonth(cutoffDate.getMonth() - analyticsRangeMonths);
         filteredDocs = docs.filter(inv => {
@@ -3348,9 +3375,11 @@ async function downloadAnalyticsPDF() {
         doc.setFont('helvetica', 'normal');
         doc.setTextColor(71, 85, 105);
         doc.text(`Tanggal Dicetak: ${dateStr}`, 20, 50);
-        const rangeLabel = (typeof analyticsRangeMonths !== 'undefined' && analyticsRangeMonths > 0)
-            ? `${analyticsRangeMonths} Bulan Terakhir`
-            : 'Semua Waktu';
+        const rangeLabel = (analyticsCustomStart || analyticsCustomEnd)
+            ? `${analyticsCustomStart || '...'} s/d ${analyticsCustomEnd || '...'}`
+            : ((typeof analyticsRangeMonths !== 'undefined' && analyticsRangeMonths > 0)
+                ? `${analyticsRangeMonths} Bulan Terakhir`
+                : 'Semua Waktu');
         doc.text(`Periode Data: ${rangeLabel}`, 20, 57);
         const userName = (typeof currentUser !== 'undefined' && currentUser && currentUser.name) ? currentUser.name : 'Administrator';
         doc.text(`Dicetak Oleh: ${userName}`, 110, 43);

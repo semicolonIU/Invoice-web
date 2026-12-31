@@ -284,6 +284,11 @@
                             <button class="analytics-range-btn" onclick="setAnalyticsRange(12)">12 Bulan</button>
                             <button class="analytics-range-btn" onclick="setAnalyticsRange(0)">Semua</button>
                         </div>
+                        <div class="analytics-date-range" style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                            <input type="date" id="analytics-date-start" onchange="setAnalyticsCustomDateRange()" title="Tanggal Mulai" style="padding:6px 8px; border-radius:6px; border:1px solid var(--border); font-size:0.85rem; background:var(--surface); color:var(--text);">
+                            <span style="font-size:0.8rem; color:var(--text-muted);">s/d</span>
+                            <input type="date" id="analytics-date-end" onchange="setAnalyticsCustomDateRange()" title="Tanggal Akhir" style="padding:6px 8px; border-radius:6px; border:1px solid var(--border); font-size:0.85rem; background:var(--surface); color:var(--text);">
+                        </div>
                         <button class="btn btn-primary btn-rekap-pdf" onclick="downloadAnalyticsPDF()">
                             <i class="fa-solid fa-file-pdf"></i> Download Rekap PDF
                         </button>
