@@ -2842,15 +2842,27 @@ function renderRevenueTrendChart(docs, monthsToShow = 6, skipAnimation = false) 
     if (!canvas || typeof Chart === 'undefined') return;
 
     const now = new Date();
-    const monthLabels = [];
-    const monthlyTotal = Array(monthsToShow).fill(0);
-    const monthlyNormal = Array(monthsToShow).fill(0);
-    const monthlyRental = Array(monthsToShow).fill(0);
-
-    for (let i = monthsToShow - 1; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-        monthLabels.push(d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }));
+    const targetMonths = [];
+    if (analyticsCustomStart || analyticsCustomEnd) {
+        const dates = docs.map(inv => new Date(inv.date || inv.$createdAt)).filter(d => !isNaN(d.getTime()));
+        const startD = analyticsCustomStart ? new Date(analyticsCustomStart + 'T00:00:00') : (dates.length ? new Date(Math.min(...dates)) : new Date(now.getFullYear(), now.getMonth() - 5, 1));
+        const endD = analyticsCustomEnd ? new Date(analyticsCustomEnd + 'T23:59:59') : (dates.length ? new Date(Math.max(...dates)) : now);
+        const cur = new Date(startD.getFullYear(), startD.getMonth(), 1);
+        const endM = new Date(endD.getFullYear(), endD.getMonth(), 1);
+        while (cur <= endM && targetMonths.length < 36) {
+            targetMonths.push(new Date(cur.getFullYear(), cur.getMonth(), 1));
+            cur.setMonth(cur.getMonth() + 1);
+        }
+    } else {
+        for (let i = monthsToShow - 1; i >= 0; i--) {
+            targetMonths.push(new Date(now.getFullYear(), now.getMonth() - i, 1));
+        }
     }
+
+    const monthLabels = targetMonths.map(d => d.toLocaleDateString('id-ID', { month: 'short', year: '2-digit' }));
+    const monthlyTotal = Array(targetMonths.length).fill(0);
+    const monthlyNormal = Array(targetMonths.length).fill(0);
+    const monthlyRental = Array(targetMonths.length).fill(0);
 
     docs.forEach(inv => {
         const invDate = new Date(inv.date || inv.$createdAt);
@@ -2861,8 +2873,8 @@ function renderRevenueTrendChart(docs, monthsToShow = 6, skipAnimation = false) 
             isRental = (noteData && noteData.type === 'rental') || (inv.NoInvoice && String(inv.NoInvoice).toUpperCase().startsWith('SW'));
         } catch(e) {}
 
-        for (let i = 0; i < monthsToShow; i++) {
-            const targetDate = new Date(now.getFullYear(), now.getMonth() - (monthsToShow - 1 - i), 1);
+        for (let i = 0; i < targetMonths.length; i++) {
+            const targetDate = targetMonths[i];
             if (invDate.getFullYear() === targetDate.getFullYear() && invDate.getMonth() === targetDate.getMonth()) {
                 monthlyTotal[i] += amount;
                 if (isRental) monthlyRental[i] += amount;
@@ -3462,17 +3474,27 @@ async function downloadAnalyticsPDF() {
         });
         lastY = (doc.lastAutoTable && doc.lastAutoTable.finalY) ? doc.lastAutoTable.finalY : 120;
 
-        // 3b. Embed Line Chart Pertumbuhan Bulanan ke PDF
+        // 3b. Embed Line Chart Pertumbuhan Bulanan ke PDF (proporsional)
         if (typeof revenueChart !== 'undefined' && revenueChart && typeof revenueChart.toBase64Image === 'function') {
             try {
                 const chartImg = revenueChart.toBase64Image('image/png', 1.0);
-                if (lastY + 78 > 280) { doc.addPage(); lastY = 15; } else { lastY += 8; }
+                const cw = revenueChart.canvas?.width || 180;
+                const ch = revenueChart.canvas?.height || 65;
+                const aspect = (cw > 0 && ch > 0) ? (cw / ch) : (180 / 65);
+                let imgW = 180;
+                let imgH = imgW / aspect;
+                if (imgH > 85) {
+                    imgH = 85;
+                    imgW = imgH * aspect;
+                }
+                const imgX = 15 + (180 - imgW) / 2;
+                if (lastY + imgH + 15 > 280) { doc.addPage(); lastY = 15; } else { lastY += 8; }
                 doc.setFont('helvetica', 'bold');
                 doc.setFontSize(10);
                 doc.setTextColor(30, 41, 59);
                 doc.text('Grafik Pertumbuhan Omset Bulanan:', 15, lastY);
-                doc.addImage(chartImg, 'PNG', 15, lastY + 3, 180, 65);
-                lastY = lastY + 70;
+                doc.addImage(chartImg, 'PNG', imgX, lastY + 3, imgW, imgH);
+                lastY = lastY + imgH + 6;
             } catch (e) {
                 console.warn('Gagal menyematkan grafik ke PDF:', e);
             }
